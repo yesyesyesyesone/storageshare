@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
   <title>Storage Share</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/unbounded.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
   <script src="sample.js" defer></script>
   <script src="core.js" defer></script>
@@ -14,23 +14,14 @@
   <script src="app.js" defer></script>
 </head>
 <body>
-  <header class="bar">
-    <h1>Storage Share</h1>
-    <span class="bar-note">Sample data</span>
-    <button type="button" class="btn icon" id="bell" popovertarget="alerts" aria-label="Alerts" title="Alerts"></button>
-    <button type="button" class="btn icon" id="settings" aria-label="Settings" title="Settings"></button>
-    <button type="button" class="btn" id="redeem">Redeem a code</button>
-    <button type="button" class="btn solid" id="share">Share with a friend</button>
-  </header>
-
-  <!-- One screen, four tiles -->
-  <main class="board">
-    <section class="tile" id="computer" aria-label="This computer"></section>
-    <section class="tile" id="friends" aria-label="Friends"></section>
-    <section class="tile" id="files" aria-label="Your files"></section>
-    <section class="tile" id="giving" aria-label="Space you give"></section>
+  <h1 class="hidden">Storage Share</h1>
+  <!-- One screen in four parts. The rule everywhere: the higher the juice, the more space is used or given. -->
+  <main>
+    <section id="computer" aria-label="This computer"></section>
+    <section id="friends" aria-label="Friends"></section>
+    <section id="files" aria-label="Your files"></section>
+    <section id="giving" aria-label="Space you give"></section>
   </main>
-
   <section id="alerts" class="sheet" popover aria-label="Alerts"></section>
   <dialog id="dialog" class="sheet" aria-labelledby="dialog-title"></dialog>
   <div id="toast" role="status" popover="manual"></div>
