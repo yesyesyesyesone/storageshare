@@ -37,6 +37,7 @@ main { display: grid; --tall: min(100vh - 50px, max(900px, 60vw)); grid-template
 main > section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
 .head > div { display: flex; flex: none; gap: 6px; }
+#computer .head { justify-content: flex-start; }
 .note { overflow: hidden; margin-top: -4px; color: var(--soft); text-overflow: ellipsis; white-space: nowrap; }
 .none { margin: auto; max-width: 28ch; color: var(--soft); font-size: 16px; text-align: center; text-wrap: balance; }
 
@@ -102,6 +103,7 @@ main > section { display: flex; flex-direction: column; min-width: 0; min-height
 
 /* Space you give: pull the juice up or down. A slice of fruit floats on it to show where to grab. */
 #giving .row { justify-content: center; }
+#giving .note { height: 20px; overflow: visible; white-space: normal; } /* a longer message goes onto a second line without moving the glasses */
 .give { display: flex; flex: 1 1 0; flex-direction: column; min-width: 60px; max-width: 170px; text-align: center; container-type: inline-size; }
 .give .glass { flex: 1; margin: 30px 0 7px; }
 .give b { font-size: 16px; font-weight: 700; }
@@ -169,7 +171,8 @@ main > section { display: flex; flex-direction: column; min-width: 0; min-height
 
 #toast { position: fixed; inset: 12px auto auto 50%; max-width: calc(100vw - 32px); margin: 0; padding: 10px 20px; border: 0; border-radius: 21px; align-items: center; gap: 14px; background: var(--ink); color: #fff; font-weight: 600; opacity: 0; transform: translate(-50%, -20px); pointer-events: none; transition: opacity 0.2s, transform 0.4s var(--ease); }
 #toast:popover-open { display: flex; }
-#toast.up { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+#toast.up { opacity: 1; transform: translate(-50%, 0); }
+#toast.up:has(button) { pointer-events: auto; }
 #toast button { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(26px) scale(0.97); } }

@@ -2,6 +2,7 @@
 "use strict";
 const { gb, names, STEP, MOST, COLORS } = core;
 const $ = (id) => document.getElementById(id);
+const bubble = $("toast");
 const ICONS = { // Lucide, ISC license
   bell: "M10.27 21a2 2 0 0 0 3.46 0M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33",
   settings: "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
@@ -56,7 +57,7 @@ function computer() {
   const { name, disks } = core.computer(), asked = core.request();
   const main = Math.max(0, asked ? asked.disk : disks.findIndex((d) => d.full)); // the one that needs you is the big one
   return [
-    h("div", { class: "head" }, h("h2", null, name)),
+    h("div", { class: "head" }, h("h2", null, name), h("button", { type: "button", class: "btn icon", "data-key": "settings", "aria-label": "Settings", title: "Settings", onclick: settings }, icon("settings"))),
     h("div", { class: "row" }, disks.map((d, i) => h("div", { class: `glass drive ${i === main ? "big" : ""}`, "data-color": d.full ? "full" : "you" },
       glass(`drive ${d.name}`, 1 - d.left / d.size),
       h("div", { class: "say" }, asked?.disk === i
@@ -79,8 +80,7 @@ function friends() {
   return [
     h("div", { class: "head" }, h("h2", null, "Friends"), h("div", null,
       btn("Enter a code", redeem), btn("New group", newGroup),
-      h("button", { type: "button", class: `btn icon ${fresh ? "new" : ""}`, id: "bell", popovertarget: "alerts", "data-key": "bell", "aria-label": fresh ? `Alerts, ${fresh} new` : "Alerts", title: "Alerts" }, icon("bell")),
-      h("button", { type: "button", class: "btn icon", "data-key": "settings", "aria-label": "Settings", title: "Settings", onclick: settings }, icon("settings")))),
+      h("button", { type: "button", class: `btn icon ${fresh ? "new" : ""}`, id: "bell", popovertarget: "alerts", "data-key": "bell", "aria-label": fresh ? `Alerts, ${fresh} new` : "Alerts", title: "Alerts" }, icon("bell")))),
     groups.length ? h("div", { class: "groups" }, groups.map((g) => h("div", { class: "group", "data-color": g.color, style: `--n: ${Math.max(1, g.friends.length)}` },
       h("button", { type: "button", "data-key": `group ${g.id}`, title: "Change color", onclick: () => editGroup(g) }, h("i", { class: "drop" }), g.name),
       h("div", { class: "row glasses" }, g.friends.length ? g.friends.map((f) => {
@@ -128,7 +128,7 @@ core.on("sent", (f) => { toast(`${f.name} is saved with 2 friends`); sendNext();
 
 function giving() {
   const all = core.friends(), from = core.giving(), pool = all.reduce((sum, f) => sum + f.gets, 0) + from.spare;
-  const tall = Math.min(MOST, Math.max(100, Math.ceil(pool / 40) * 20)), hint = all.length ? `Pull the juice up or down. It's from your ${from.name}.` : `Send a friend a code to pour them some of your ${from.name}.`;
+  const tall = Math.min(MOST, Math.max(100, Math.ceil(pool / 40) * 20)), hint = all.length ? `Pull the juice up or down. It comes from your ${from.name}.` : `Send a friend a code to pour them some of your ${from.name}.`;
   const note = h("p", { class: "note", "aria-live": "polite" }, hint), mine = big(from.spare), float = h("div", { class: "float" }, mine);
   return [
     h("div", { class: "head" }, h("h2", null, "Space you give"), btn("Make a code", share, "dark")),
@@ -143,7 +143,7 @@ function giving() {
           return size;
         } }),
         h("b", null, f.name), h("span", { class: "soft" }, f.leaving ? "Moving out" : ["using ", String(Math.round(f.using)), h("i", { class: "unit" }, " GB")]))),
-      h("div", { class: "give yours", "data-color": "you" }, h("div", { class: "glass" }, glass("left", from.spare / tall, float), float), h("b", null, "You"), h("span", { class: "soft" }, "left to give"))),
+      h("div", { class: "give yours", "data-color": "you" }, h("div", { class: "glass" }, glass("left", from.spare / tall, float), float), h("b", null, "You"), h("span", { class: "soft" }, "to give"))),
   ];
 }
 
@@ -152,6 +152,8 @@ function giving() {
 function sheet(title, note, ...body) {
   $("dialog").replaceChildren(...[title && h("h2", { id: "dialog-title" }, title), note && h("p", { class: "soft" }, note), ...body].flat().filter(Boolean));
   if (!$("dialog").open) $("dialog").showModal();
+  if (bubble.classList.contains("up")) moveBubble($("dialog"));
+  else if (!bubble.isConnected) document.body.append(bubble);
   $("dialog").querySelector(".btn.dark")?.focus();
 }
 const close = () => $("dialog").close();
@@ -237,13 +239,14 @@ function settings() {
 /* ---- alerts */
 
 let fade;
+// Inside an open pop-up, so it stays on top and Undo can be clicked. Moving it hides it, so it's shown again.
+function moveBubble(to, show = bubble.classList.contains("up")) { to.append(bubble); if (show) bubble.showPopover(); }
 function toast(text, undo) {
-  $("toast").replaceChildren(h("span", null, text), ...(undo ? [h("button", { type: "button", onclick: () => { undo(); $("toast").classList.remove("up"); } }, "Undo")] : []));
-  ($("dialog").open ? $("dialog") : document.body).append($("toast")); // stays above an open sheet
-  $("toast").showPopover();
-  requestAnimationFrame(() => $("toast").classList.add("up"));
+  bubble.replaceChildren(h("span", null, text), ...(undo ? [h("button", { type: "button", onclick: () => { undo(); bubble.classList.remove("up"); } }, "Undo")] : []));
+  moveBubble($("dialog").open ? $("dialog") : document.body, true);
+  requestAnimationFrame(() => bubble.classList.add("up"));
   clearTimeout(fade);
-  fade = setTimeout(() => $("toast").classList.remove("up"), undo ? 8000 : 3500);
+  fade = setTimeout(() => bubble.classList.remove("up"), undo ? 8000 : 3500);
 }
 core.on("off", (f) => { if (saved.alerts) toast(`${f.name}'s PC shut off`); });
 core.on("on", (f) => { if (saved.alerts) toast(`${f.name}'s PC is back on`); });
@@ -256,8 +259,9 @@ $("alerts").addEventListener("beforetoggle", (e) => {
 
 /* ---- putting it on the screen */
 
-let late = false;
+let late = false, held = false, missed = false;
 function draw() {
+  if (held) { missed = true; return; } // a button swapped out mid-click wouldn't hear the click
   const key = document.activeElement?.dataset?.key, top = document.querySelector(".list")?.scrollTop ?? 0; // the button you just pressed gets replaced, so find it again
   for (const [id, part] of Object.entries({ computer, friends, files, giving })) {
     if (id === "giving" && document.querySelector("#giving .pull:active")) continue; // you're holding the juice, so it waits until you let go
@@ -277,17 +281,20 @@ core.on("progress", (s) => { // only the parts that move
 });
 document.addEventListener("change", (e) => { if (e.target.matches("#giving .pull")) setTimeout(draw); }); // after you let go
 
+addEventListener("pointerdown", (e) => { held = Boolean(e.target.closest?.("main button")); });
+for (const what of ["pointerup", "pointercancel"]) addEventListener(what, () => { held = false; if (missed) { missed = false; setTimeout(draw); } });
 for (const what of ["dragenter", "dragover"]) addEventListener(what, (e) => { if (!e.dataTransfer?.types.includes("Files")) return; e.preventDefault(); $("files").classList.add("over"); });
 addEventListener("dragleave", (e) => { if (!e.relatedTarget) $("files").classList.remove("over"); });
 addEventListener("drop", (e) => { e.preventDefault(); $("files").classList.remove("over"); add(e.dataTransfer.files); });
 
 $("alerts").addEventListener("toggle", (e) => { if (e.newState === "closed" && late) { late = false; draw(); } });
 $("dialog").addEventListener("pointerdown", (e) => { // a click outside closes it
+  if (bubble.contains(e.target)) return;
   const r = e.currentTarget.getBoundingClientRect();
   if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
 });
 $("dialog").addEventListener("close", () => {
-  if ($("dialog").contains($("toast"))) { document.body.append($("toast")); if ($("toast").classList.contains("up")) $("toast").showPopover(); }
+  if (bubble.parentElement !== document.body) moveBubble(document.body);
   draw();
 });
 draw();
