@@ -30,6 +30,7 @@ const SAMPLE = {
   disk: 1, // the drive your friends' files go on
   codes: [{ code: "H4TW-9KXD", size: 20, left: "23 hours left" }], // space you're giving that nobody has taken yet
   request: null, // the code you made to ask for space
+  rolled: 0, // how much snow is in the ball right now
   alerts: [
     { text: "Leo's PC shut off", more: "You can still open everything. Sam and Maya have the other copies.", time: "4:12 PM", isNew: true },
     { text: "3D models is saved with 2 friends", more: "", time: "1:05 PM" },

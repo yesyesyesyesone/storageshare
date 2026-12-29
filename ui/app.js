@@ -1,7 +1,7 @@
 // The Storage Share window. This is the layout only: it runs on sample.js and nothing here touches real files yet.
 "use strict";
 
-const BLOCK = 5; // GB in one block, everywhere in the app
+const STEP_GB = 5; // sizes you pick go up in fives
 const MOST = 200; // GB you can give one friend with the slider
 const COLORS = ["orange", "green", "blue", "pink", "gold"];
 const FINDER = ON_MAC ? "Finder" : "File Explorer";
@@ -50,69 +50,43 @@ function room(disk) {
   const shared = disk === data.disks[data.disk] ? sum(data.friends, (f) => f.gets) + sum(data.codes, (c) => c.size) : 0;
   const free = disk.size - disk.own - shared;
   const keep = disk.size * 0.1; // always left alone, so your own computer never fills up
-  return { shared, free, keep, full: free < keep, spare: Math.max(0, Math.floor((free - keep) / BLOCK) * BLOCK) };
+  return { shared, free, keep, full: free < keep, spare: Math.max(0, Math.floor((free - keep) / STEP_GB) * STEP_GB) };
 }
 const shared = () => room(data.disks[data.disk]);
 
-/* ---- blocks */
+/* ---- pieces */
 
-const block = (kind = "", more) => h("i", { class: `block ${kind}`, ...more });
-const blocks = (n, kind, more) => Array.from({ length: Math.max(0, Math.round(n / BLOCK)) }, (_, i) => block(kind, more?.(i)));
+const ICONS = { // Lucide, ISC license
+  bell: "M10.27 21a2 2 0 0 0 3.46 0M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33",
+  settings: "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+  color: "M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z",
+  plus: "M5 12h14M12 5v14",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  pause: "M8 5v14M16 5v14",
+  play: "M7 4l13 8-13 8z",
+};
+const icon = (name) => svg("svg", { class: `glyph ${name}`, viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d: ICONS[name] }));
+const iconBtn = (name, label, onclick, more) => h("button", { type: "button", class: "btn quiet icon", "aria-label": label, title: label, onclick, ...more }, icon(name));
 
-// Which file each full block on a friend's computer belongs to, so pointing at a file can light up its blocks.
-function fileBlocks(f) {
-  const files = data.files.filter((file) => file.with.includes(f.id));
-  return blocks(usedOn(f), "full", (i) => {
-    let end = 0;
-    const at = (i + 0.5) * BLOCK;
-    return { "data-of": (files.find((file) => at <= (end += file.size)) ?? files.at(-1)).name };
-  });
-}
+// One thick bar. Each piece is { size, kind, of, color }, as wide as it is big.
+const bar = (pieces, more) => h("div", { class: "gauge", "aria-hidden": "true", ...more }, pieces.filter((p) => p.size > 0).map((p) =>
+  h("i", { class: p.kind, style: `flex-grow: ${p.size}`, "data-of": p.of, "data-color": p.color })));
 
 // Pointing at a file lights up where it is in your groups. Pointing at a friend lights up their space on your drive.
 function points(where, name) {
   const point = (on) => {
     $(where).classList.toggle("pointing", on);
-    for (const el of $(where).querySelectorAll(".block, .globe [class]")) el.classList.toggle("lit", on && el.dataset.of === name);
+    for (const el of $(where).querySelectorAll("[data-of]")) el.classList.toggle("lit", on && el.dataset.of === name);
+    if (where === "drives") snow.light(on ? name : null);
   };
   return { onmouseenter: () => point(true), onmouseleave: () => point(false), onfocusin: () => point(true), onfocusout: () => point(false) };
 }
 
-/* ---- the snow globe and the snowball */
-
-// A drive as a snow globe. The snow is as deep as the drive is full: yours at the bottom, then each friend's part in
-// their group's color, then codes nobody took yet. When only the star on the tree sticks out, it's almost full.
-function globe(disk, r) {
-  const id = `globe-${data.disks.indexOf(disk)}`;
-  const layers = [{ size: disk.own, class: "mine", fill: `url(#${id}-snow)` }];
-  if (r.shared) layers.push(...data.friends.filter((f) => f.gets).map((f) => ({ size: f.gets, class: "theirs", "data-of": f.name, "data-color": groupOf(f).color })), { size: sum(data.codes, (c) => c.size), class: "saved" });
-  let filled = 0;
-  const snowed = layers.map(({ size, ...more }) => {
-    const y = 106 - 95 * ((filled += size) / disk.size);
-    return svg("path", { ...more, d: `M0 ${y}q15 -4 30 0t30 0t30 0t30 0V120H0z` });
-  });
-  return svg("svg", { class: "globe", viewBox: "0 0 120 142", "aria-hidden": "true" },
-    svg("defs", null, svg("linearGradient", { id: `${id}-snow`, x2: 0, y2: 1 }, svg("stop", { offset: 0.1, "stop-color": "#FFF" }), svg("stop", { offset: 1, "stop-color": "#9DB9EC" })), svg("clipPath", { id }, svg("circle", { cx: 60, cy: 57, r: 52 }))),
-    svg("path", { class: "stand", d: "M25 98H95L104 132a6 6 0 0 1-6 8H22a6 6 0 0 1-6-8z" }),
-    svg("circle", { class: "air", cx: 60, cy: 57, r: 54 }),
-    svg("g", { "clip-path": `url(#${id})` },
-      svg("circle", { class: "moon", cx: 88, cy: 32, r: 9 }),
-      svg("path", { class: "tree", d: "M60 14L74 38H67L82 62H73L92 92H28L47 62H38L53 38H46z" }),
-      svg("path", { class: "star", d: "M60 5l2.6 5.6 6.1.7-4.5 4.2 1.2 6L60 18.500l-5.400 3 1.200-6-4.500-4.200 6.100-.700z" }),
-      snowed.reverse(), // the deepest first, so each one shows as a band
-      svg("g", { class: "flurry" }, [[24, 40], [38, 22], [50, 52], [74, 20], [84, 56], [96, 44], [32, 64]].map(([cx, cy], i) => svg("circle", { cx, cy, r: 1.2 + (i % 3) * 0.5, style: `--late: ${i * -0.9}s` })))),
-    svg("circle", { class: "glass", cx: 60, cy: 57, r: 53 }),
-    svg("path", { class: "shine", d: "M20 48a42 42 0 0 1 22-31" }),
-    svg("text", { x: 60, y: 132 }, `${Math.round((disk.own / disk.size) * 100)}%`));
-}
-
-// Turns a slider into a snowball: it rolls to where you drag it, picks up snow, and gets bigger the more you give.
-// Returns it, and a way to repaint it after the slider moves.
-function snowball(range) {
-  const el = h("div", { class: "roll" }, h("div", { class: "trail" }), h("div", { class: "bank" }), h("div", { class: "ball" }, h("i")), range);
-  const paint = () => el.style.setProperty("--at", (range.value - range.min) / (range.max - range.min || 1));
+// A slider that fills up to where you drag it.
+function track(range) {
+  const paint = () => range.style.setProperty("--at", (range.value - range.min) / (range.max - range.min || 1));
   paint();
-  return [el, paint];
+  return paint;
 }
 
 /* ---- the four parts */
@@ -122,103 +96,132 @@ const part = (title, note, action, ...body) => [
   h("div", { class: "body" }, body),
 ];
 
-// Top left: the computer you're on, its drives, and a way to ask for space when one is almost full.
+// The drive in the picture: the one you picked, else the fullest one.
+const shownDrive = () => data.show ??= data.disks.reduce((best, disk, i, all) => (room(disk).free / disk.size < room(all[best]).free / all[best].size ? i : best), 0);
+// What your friends have on a drive, plus codes nobody has used yet.
+const friendsOn = (disk) => disk !== data.disks[data.disk] ? [] : [
+  ...data.friends.filter((f) => f.gets).map((f) => ({ size: f.gets, kind: "theirs", of: f.name, color: groupOf(f).color })),
+  ...data.codes.map((c) => ({ size: c.size, kind: "saved", of: c.code }))];
+
+// Top left: the computer you're on, and its fullest drive as snow. The deeper the snow, the fuller the drive.
 function device() {
-  const full = data.disks.some((disk) => room(disk).full);
-  return part(data.device, "The computer you're on", full && !data.request && btn("Request Storage", requestStorage, "main"),
-    data.request && h("div", { class: "strip" },
-      h("div", null, h("p", { class: "stamp" }, data.request.code), h("p", { class: "note" }, `Send this to a friend to ask for ${gb(data.request.size)}.`)),
-      h("div", { class: "actions" }, btn("Cancel", () => { data.request = null; draw(); }, "quiet", { "aria-label": "Cancel your request" }), btn("Copy Code", () => copy(data.request.code), "main"))),
-    data.disks.map((disk) => {
-      const r = room(disk);
-      return h("div", { class: "disk" }, globe(disk, r),
-        h("div", null,
-          h("div", { class: "line" }, h("h3", null, disk.name), r.full && h("span", { class: "pill" }, "Almost full")),
-          h("p", { class: "left num" }, `${gb(r.free)} left`),
-          h("p", { class: "fine" }, `You've used ${gb(disk.own)} of ${gb(disk.size)}`),
-          r.shared > 0 && h("p", { class: "fine" }, `${gb(r.shared)} set aside for friends`)));
-    }));
+  const disk = data.disks[shownDrive()], r = room(disk);
+  const asked = data.request?.disk === data.show ? data.request : null;
+  const rolled = asked ? 0 : data.rolled;
+  return [
+    h("header", null,
+      h("h2", null, data.device),
+      asked ? h("div", { class: "actions" }, btn("Cancel", cancelRequest, "quiet", { "aria-label": "Cancel your request" }), copyBtn(asked.code, "main", { "data-key": "asked" }))
+        : rolled ? h("div", { class: "actions" }, btn("Put It Back", putBack, "quiet"), btn(`Request ${gb(rolled)}`, () => request(rolled), "main", { "data-key": "request" }))
+        : r.full && !data.request && btn("Request Storage", requestStorage, "main", { "data-key": "request" })),
+    h("p", { class: asked ? "big code" : "big num" }, asked ? asked.code : `${gb(r.free)} left`),
+    h("p", { class: asked || rolled ? "about beside" : "about" }, asked ? `Send this code to a friend to ask for ${gb(asked.size)}`
+      : rolled ? `With ${gb(rolled)} on a friend's PC you'd have ${gb(r.free + rolled)} left`
+      : [r.full && h("b", { class: "tag" }, "Almost full"), `${disk.name}, ${Math.round(disk.own).toLocaleString()} of ${gb(disk.size)} used${r.shared ? ` and ${gb(r.shared)} for friends` : ""}`]),
+    h("p", { id: "brim", class: "num" }, gb(disk.size)),
+    r.full && !rolled && !data.request && h("p", { class: "tip" }, "Roll up snow to ask a friend for that much space"),
+  ];
 }
 
-// Top right: your groups, and how much of each friend's space you've used.
+// Under it: your other drives. Picking one puts it in the snow.
+function drives() {
+  return data.disks.map((disk, i) => {
+    if (i === shownDrive()) return null;
+    const r = room(disk);
+    return h("button", { type: "button", class: "drive", "data-key": disk.name, "aria-label": `Show ${disk.name}, ${gb(r.free)} left of ${gb(disk.size)}`, onclick: () => { data.show = i; data.rolled = 0; draw(); } },
+      h("b", null, disk.name),
+      bar([{ size: disk.own, kind: "mine" }, ...friendsOn(disk), { size: r.free, kind: "room" }]),
+      h("span", { class: "num" }, `${gb(r.free)} left`));
+  });
+}
+
+// Top right: your groups, each in its own color, and how much of each friend's space you've used.
 function groups() {
-  return part("Groups", data.friends.length ? "Space your friends give you" : null, btn("Create Group", createGroup),
-    !data.groups.length && h("p", { class: "note" }, "No groups yet. Create one, then add your friends to it."),
-    data.groups.map((g) => {
-      const people = data.friends.filter((f) => f.group === g.id);
-      return h("section", { class: "group", "data-color": g.color },
-        h("header", null, h("h3", null, g.name),
-          h("button", { type: "button", class: "btn quiet", "aria-label": `Change the color of ${g.name}`, onclick: () => changeColor(g) }, block("full"), "Color"),
-          btn("Add Friend", () => addFriend(g), "quiet", { "aria-label": `Add a friend to ${g.name}` })),
-        !people.length && h("p", { class: "note" }, "Nobody's in this group yet."),
-        people.map((f) => h("div", { class: "friend" },
-          h("div", null, h("b", null, f.name), h("p", { class: `lamp fine ${f.on ? "on" : ""}` }, f.on ? "On" : "Off")),
-          h("div", { class: f.on ? "" : "off" },
-            h("div", { class: "blocks strip-of", "aria-hidden": "true" }, fileBlocks(f), blocks(f.gives - usedOn(f), "room")),
-            h("p", { class: "fine num" }, f.gives ? `You've used ${gb(usedOn(f))} of ${gb(f.gives)}` : "Doesn't give you space yet")),
-          btn("•••", () => aboutFriend(f), "quiet", { "aria-label": `More about ${f.name}` }))));
-    }));
+  if (!data.groups.length) return part("Groups", null, null, h("div", { class: "start" },
+    h("h3", null, "Get your first friend in"),
+    h("p", null, "Create a group and send them the code, or enter a code they sent you."),
+    h("div", { class: "actions" }, btn("Create Group", createGroup, "main"), btn("Enter a Code", enterCode))));
+  const longest = Math.max(1, ...data.friends.map((f) => f.gives));
+  return part("Groups", null, btn("Create Group", createGroup), data.groups.map((g) => {
+    const people = data.friends.filter((f) => f.group === g.id);
+    return h("section", { class: "group", "data-color": g.color },
+      h("header", null, h("h3", null, g.name),
+        iconBtn("color", `Change the color of ${g.name}`, () => changeColor(g)),
+        iconBtn("plus", `Add a friend to ${g.name}`, () => addFriend(g))),
+      !people.length && h("p", { class: "nobody" }, "Nobody's in this group yet"),
+      people.map((f) => h("div", { class: `friend ${f.on ? "" : "off"}` },
+        h("b", null, f.name, !f.on && h("span", null, " is off")),
+        f.gives ? bar([...data.files.filter((file) => file.with.includes(f.id)).map((file) => ({ size: file.size, kind: "used", of: file.name })), { size: f.gives - usedOn(f), kind: "room" }], { style: `width: ${(f.gives / longest) * 100}%` }) : h("span"),
+        h("span", { class: "num" }, f.gives ? `${usedOn(f)} of ${gb(f.gives)}` : "No space yet"),
+        iconBtn("more", `More about ${f.name}`, () => aboutFriend(f)))));
+  }));
 }
 
-// Bottom left: what's in your drive. One plain line each, and names only when something can't be opened.
+// Bottom left: what's in your drive. Just the name and size, plus a few words when something needs you.
 function files() {
   if (!lenders().length) return part("Your files", null, null, h("p", { class: "note" }, `When a friend gives you space, a Storage Share drive shows up in ${FINDER}. Whatever you put in it is listed here.`));
   const d = drive();
   const s = data.sending;
-  return part("Your files", `${gb(d.free)} free of ${gb(d.size)}`, btn(`Open in ${FINDER}`, () => toast(`This will open your drive in ${FINDER}.`), "main"),
-    h("p", { class: "fine" }, d.twice ? `Your friends give you ${gb(d.given)}. Every file is saved with two of them, so ${gb(d.size)} fits.`
-      : "Files are saved once, because only one friend gives you space. Add another for a second copy."),
-    !s && !data.files.length && h("p", { class: "note", style: "margin-top: 14px" }, "Nothing in here yet."),
+  return part("Your files", h("span", { title: d.twice ? "Every file is saved with two friends, so you can use half of what they give you." : "Files are saved once, because only one friend gives you space." }, `${gb(d.free)} free of ${gb(d.size)}`),
+    btn(`Open in ${FINDER}`, () => toast(`This will open your drive in ${FINDER}`)),
+    !s && !data.files.length && h("p", { class: "note" }, "Nothing in here yet"),
     h("ul", { class: "files" },
-      s && h("li", null,
-        h("div", null, h("b", null, s.name), h("p", { class: "fine" }, s.paused ? "Paused. It'll pick up where it stopped." : `Sending copy ${s.copy} of 2. ${s.left}, so keep this computer on.`),
-          h("div", { class: "progress", role: "progressbar", "aria-label": `${s.name}, copy ${s.copy} of 2`, "aria-valuemin": 0, "aria-valuemax": s.size, "aria-valuenow": s.sent },
-            Array.from({ length: 16 }, (_, i) => block(i < Math.round((s.sent / s.size) * 16) ? "own" : "")))),
+      s && h("li", { class: "sending" },
+        h("div", null, h("b", null, s.name), h("p", { class: "fine" }, s.paused ? "Paused" : `${s.left}, so keep this computer on`)),
+        iconBtn(s.paused ? "play" : "pause", s.paused ? `Resume ${s.name}` : `Pause ${s.name}`, () => { s.paused = !s.paused; draw(); }, { "data-key": "sending" }),
         h("span", { class: "num" }, `${s.sent} of ${gb(s.size)}`),
-        btn(s.paused ? "Resume" : "Pause", () => { s.paused = !s.paused; draw(); }, "quiet", { "data-key": "sending" })),
-      data.files.toSorted((a, b) => Boolean(b.original) - Boolean(a.original)).map((file) => {
+        h("div", { class: "gauge thin", role: "progressbar", "aria-label": `${s.name}, copy ${s.copy} of 2`, "aria-valuemin": 0, "aria-valuemax": s.size, "aria-valuenow": s.sent },
+          h("i", { class: "mine", style: `flex-grow: ${s.sent}` }), h("i", { class: "room", style: `flex-grow: ${s.size - s.sent}` }))),
+      data.files.toSorted((a, b) => Boolean(b.original) - Boolean(a.original) || b.size - a.size).map((file) => {
         const holders = file.with.map(friend);
         const stuck = !file.here && !file.original && holders.every((f) => !f.on);
+        const more = file.original ? "Saved, and still on this computer too"
+          : stuck ? `Can't open until ${names(holders.map((f) => f.name), "disjunction")} is back on`
+          : file.here && "Also on this computer";
         return h("li", points("groups", file.name),
-          h("div", null, h("b", null, file.name), h("p", { class: "fine" },
-            file.original ? "Safely saved. The original is still on this computer."
-              : stuck ? `Can't open until ${names(holders.map((f) => f.name), "disjunction")} is back on`
-              : file.here ? "Also on this computer" : "On your friends' PCs")),
-          h("span", { class: "num" }, gb(file.size)),
-          file.original ? btn("Delete Original", () => deleteOriginal(file), "", { "aria-label": `Delete the original of ${file.name}` })
+          h("div", null, h("b", null, file.name), more && h("p", { class: "fine" }, more)),
+          file.original ? btn("Delete Original", () => deleteOriginal(file), "small", { "aria-label": `Delete the original of ${file.name}` })
             : btn(file.here ? "Free Up Space" : "Keep Here", () => {
               file.here = !file.here;
               draw();
-              toast(file.here ? `${file.name} will download and stay on this computer.` : `${gb(file.size)} freed up. ${file.name} is still in your drive.`);
-            }, "quiet", { "data-key": file.name, disabled: stuck, "aria-label": `${file.here ? "Free up space from" : "Keep here:"} ${file.name}` }));
+              toast(file.here ? `${file.name} will download and stay on this computer` : `${gb(file.size)} freed up. ${file.name} is still in your drive.`);
+            }, "small later", { "data-key": file.name, disabled: stuck, "aria-label": `${file.here ? "Free up space from" : "Keep a copy here:"} ${file.name}` }),
+          h("span", { class: "num" }, gb(file.size)));
       })));
 }
 
 // Bottom right: how much of your own drive each friend gets.
 function giving() {
-  const disk = data.disks[data.disk];
+  if (!data.friends.length && !data.codes.length) return part("Space you give", null, null, h("p", { class: "note" }, "When a friend joins, pick how much of your empty space they can use. You can change it any time."));
   const needed = shared().shared;
   return part("Space you give", needed ? `${gb(needed)} for your friends` : "You aren't sharing any space yet",
     btn("Give Storage", giveStorage, "", { id: "give", disabled: shared().spare < 10 }),
-    h("div", { class: "line from" }, h("span", { id: "from" }, "Share from"),
+    h("div", { class: "from" }, h("span", { id: "from" }, "From"),
       h("div", { class: "choice", role: "radiogroup", "aria-labelledby": "from" }, data.disks.map((one, i) => {
-        const fits = one.size * 0.9 - one.own >= Math.max(needed, 10);
-        return h("button", { type: "button", role: "radio", "aria-checked": String(i === data.disk), "data-key": one.name, disabled: !fits && i !== data.disk, title: fits ? null : "Not enough room on this drive", onclick: () => { data.disk = i; draw(); } }, one.name);
+        const fits = i === data.disk || one.size * 0.9 - one.own >= Math.max(needed, 10);
+        return h("button", { type: "button", role: "radio", "aria-checked": String(i === data.disk), tabindex: i === data.disk ? 0 : -1, "data-key": one.name, disabled: !fits, onclick: () => {
+          data.disk = i;
+          draw();
+          if (one.unplugs) toast("If you unplug this drive, your friends can't open their files until it's back");
+        } }, fits ? one.name : `${one.name} is too full`);
       }))),
-    disk.unplugs && needed > 0 && h("p", { class: "fine" }, "If you unplug this drive, your friends can't open their files until it's back."),
     h("div", { class: "gives" }, data.friends.map(slider)),
     data.codes.map((c) => h("div", { class: "ticket" },
-      h("div", null, h("p", { class: "stamp" }, c.code), h("p", { class: "fine num" }, `${gb(c.size)} nobody has taken yet, ${c.left}`)),
-      btn("Copy", () => copy(c.code), "quiet", { "aria-label": `Copy the code ${c.code}` }),
-      btn("Cancel", () => { data.codes = data.codes.filter((one) => one !== c); draw(); toast(`Code canceled. You have ${gb(c.size)} back.`); }, "quiet", { "aria-label": `Cancel the code ${c.code}` }))));
+      h("div", null, h("p", { class: "code" }, c.code), h("p", { class: "fine num" }, `${gb(c.size)} for whoever enters it, ${c.left}`)),
+      h("div", { class: "actions" }, btn("Cancel", () => {
+        const before = data.codes;
+        data.codes = data.codes.filter((one) => one !== c);
+        draw();
+        toast(`Code canceled. You have ${gb(c.size)} back.`, () => { data.codes = before; draw(); });
+      }, "quiet small", { "aria-label": `Cancel the code ${c.code}` }), copyBtn(c.code, "small", { "data-key": c.code })))));
 }
 
 // One friend's slider.
 function slider(f) {
-  const amount = h("p", { class: "stamp num" });
+  const amount = h("p", { class: "num" });
   const limit = h("p", { class: "limit fine", role: "status" });
-  const range = h("input", { type: "range", min: 0, max: MOST, step: BLOCK, value: f.gets, "aria-label": `Space for ${f.name}` });
-  const [ball, paint] = snowball(range);
+  const range = h("input", { type: "range", min: 0, max: MOST, step: STEP_GB, value: f.gets, disabled: f.leaving, "aria-label": `Space for ${f.name}` });
+  const paint = track(range);
   const show = () => {
     paint();
     amount.textContent = gb(f.gets);
@@ -226,7 +229,7 @@ function slider(f) {
   };
   range.addEventListener("input", () => {
     const wanted = Number(range.value);
-    const least = Math.ceil(f.using / BLOCK) * BLOCK;
+    const least = Math.ceil(f.using / STEP_GB) * STEP_GB;
     const most = f.gets + shared().spare;
     f.gets = Math.min(Math.max(wanted, least), Math.max(most, least));
     range.value = f.gets;
@@ -234,14 +237,14 @@ function slider(f) {
       : wanted > most ? `That's all you can spare. ${gb(shared().keep)} always stays free for you.` : "";
     show();
     // The slider stays put while you drag it, so only what's around it changes.
-    fill("device", device());
+    drawDrives();
     $("giving").querySelector("header .note").textContent = `${gb(shared().shared)} for your friends`;
     $("give").disabled = shared().spare < 10;
   });
   show();
-  return h("div", { class: "give", "data-color": groupOf(f).color, ...points("device", f.name) },
-    h("div", null, h("b", null, f.name), h("p", { class: "fine num" }, f.using ? `${gb(f.using)} used` : "Not used yet")),
-    ball, amount, limit);
+  return h("div", { class: "give", "data-color": groupOf(f).color, ...points("drives", f.name) },
+    h("div", null, h("b", null, f.name), h("p", { class: "fine num" }, f.leaving ? "Moving out" : f.using ? `${gb(f.using)} used` : "Not used yet")),
+    range, amount, limit);
 }
 
 /* ---- things that open on top */
@@ -253,53 +256,68 @@ function ask(title, body, buttons, done) {
   if (!$("dialog").open) $("dialog").showModal();
 }
 const cancel = (text = "Cancel") => btn(text, () => $("dialog").close(), "quiet");
-const submit = (text) => h("button", { class: "btn main" }, text);
+const submit = (text, kind = "main") => h("button", { class: `btn ${kind}` }, text);
 
 function newCode() {
   const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no I, O, 0 or 1, which look alike
   const eight = Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => letters[n % 32]).join("");
   return `${eight.slice(0, 4)}-${eight.slice(4)}`;
 }
-const showCode = (title, code, note) => ask(title, [h("p", { class: "shown" }, code), h("p", { class: "note" }, note)], [cancel("Done"), btn("Copy Code", () => copy(code), "main")]);
+function showCode(title, code, note) {
+  const button = copyBtn(code, "main");
+  ask(title, [h("p", { class: "shown code" }, code), h("p", { class: "note" }, note)], [cancel("Done"), button]);
+  button.focus();
+}
 
 // Picks an amount of space. Returns what to put in the dialog and a way to read it.
 function amountPicker(size, most, label) {
   const out = h("p", { class: "big num" }, gb(size));
-  const range = h("input", { type: "range", min: 10, max: most, step: BLOCK, value: size, "aria-valuetext": gb(size), oninput: () => { out.textContent = gb(range.value); range.setAttribute("aria-valuetext", gb(range.value)); paint(); } });
-  const [ball, paint] = snowball(range);
-  return { body: [out, h("label", { class: "tall" }, h("span", null, label), ball)], read: () => Number(range.value) };
+  const range = h("input", { type: "range", min: 10, max: most, step: STEP_GB, value: size, "aria-valuetext": gb(size), oninput: () => { out.textContent = gb(range.value); range.setAttribute("aria-valuetext", gb(range.value)); paint(); } });
+  const paint = track(range);
+  return { body: [out, h("label", null, h("span", null, label), range)], read: () => Number(range.value) };
 }
 
 function requestStorage() {
   const pick = amountPicker(100, 500, "How much do you need?");
-  ask("Request Storage", [pick.body, h("p", { class: "fine" }, "You'll get a code to send to a friend. They choose how much to give you.")], [cancel(), submit("Get Code")], () => {
-    data.request = { code: newCode(), size: pick.read() };
-    draw();
-    showCode("Send this to your friend", data.request.code, "They enter it in their Storage Share app and pick how much space to give you.");
-    return false;
-  });
+  ask("Request Storage", [pick.body, h("p", { class: "note" }, "You'll get a code to send to a friend. They choose how much to give you.")], [cancel(), submit("Get Code")], () => request(pick.read()));
+}
+// The code shows up where the button was, so there's nothing to close or go looking for.
+function request(size) {
+  data.request = { code: newCode(), size, disk: shownDrive() };
+  data.rolled = 0;
+  draw();
+  requestAnimationFrame(() => document.querySelector('[data-key="asked"]')?.focus());
+}
+function cancelRequest() { data.request = null; putBack(); }
+function putBack() {
+  data.rolled = 0;
+  draw();
+  document.querySelector('[data-key="request"]')?.focus({ preventScroll: true });
 }
 
 function giveStorage() {
   const { spare } = shared();
   const pick = amountPicker(Math.min(50, spare), spare, "How much do you want to give?");
-  ask("Give Storage", [pick.body, h("p", { class: "fine" }, "The code works once and runs out after a day.")], [cancel(), submit("Make Code")], () => {
-    const size = pick.read();
+  ask("Give Storage", [pick.body, h("p", { class: "note" }, "You'll get a code to send to a friend. It works once and runs out after a day.")], [cancel(), submit("Get Code")], () => {
     const code = newCode();
-    data.codes.push({ code, size, left: "24 hours left" });
+    data.codes.push({ code, size: pick.read(), left: "24 hours left" });
     draw();
-    showCode("Send this to your friend", code, `When they enter it, they get ${gb(size)} on your computer.`);
-    return false;
+    requestAnimationFrame(() => {
+      const button = document.querySelector(`[data-key="${code}"]`);
+      button?.focus({ preventScroll: true });
+      button?.scrollIntoView({ block: "nearest" });
+    });
   });
 }
 
 function enterCode() {
   const input = h("input", { class: "field code", placeholder: "XXXX-XXXX", maxlength: 9, autocomplete: "off", spellcheck: "false", required: true, "aria-describedby": "code-help" });
-  const help = h("p", { id: "code-help", class: "fine", role: "status" }, "In this preview, K7QM-4RZP is Sam giving you space and N3WT-6HBE is Maya asking for some of yours.");
+  const help = h("p", { id: "code-help", class: "note", role: "status" }, "In this preview, K7QM-4RZP is Sam giving you space and N3WT-6HBE is Maya asking for some of yours.");
   const no = (text) => { help.className = "error"; help.textContent = text; input.select(); return false; };
   ask("Enter a Code", [h("label", null, h("span", null, "Code from your friend"), input), help], [cancel(), submit("Continue")], () => {
     const typed = input.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
     const code = `${typed.slice(0, 4)}-${typed.slice(4)}`;
+    if (typed.length !== 8) return no("Codes have 8 letters and numbers. Check that you have all of it.");
     const found = SAMPLE_CODES[code];
     if (!found) return no("That code doesn't work. Check it with your friend.");
     if (usedCodes.has(code)) return no("That code was already used. Each one works once.");
@@ -335,21 +353,21 @@ function aboutFriend(f) {
     h("p", null, f.gives ? `Gives you ${gb(f.gives)}. You've used ${gb(usedOn(f))}.` : "Doesn't give you space yet."),
     h("p", null, f.gets ? `You give ${gb(f.gets)}. ${f.name} has used ${gb(f.using)}.` : `You don't give ${f.name} any space.`),
     h("label", { class: "row" }, h("b", null, "Tell me when this PC shuts off"), h("input", { type: "checkbox", role: "switch", checked: f.alerts, onchange: (e) => { f.alerts = e.target.checked; } }))],
-    [f.gets > 0 && btn("Take Back Space", () => takeBack(f), "quiet"), cancel("Done")]);
+    [f.gets > 0 && !f.leaving && btn("Take Back Space", () => takeBack(f), "quiet"), cancel("Done")]);
 }
 
 function takeBack(f) {
   ask(`Take back ${gb(f.gets)} from ${f.name}?`, h("p", { class: "note" }, f.using
     ? `${f.name} has ${gb(f.using)} of files here. They'll move somewhere safe first, and then you get the space back.`
-    : `${f.name} hasn't put anything here, so you get it back right away.`), [cancel(), submit("Take It Back")], () => {
-    toast(f.using ? `Moving ${f.name}'s files out first. This can take a while.` : `You have ${gb(f.gets)} back.`);
-    if (!f.using) f.gets = 0;
+    : `${f.name} hasn't put anything here, so you get it back right away.`), [cancel(), submit("Take It Back", "danger")], () => {
+    toast(f.using ? `Moving ${f.name}'s files out first. This can take a while.` : `You have ${gb(f.gets)} back`);
+    if (f.using) f.leaving = true; else f.gets = 0;
     draw();
   });
 }
 
 function deleteOriginal(file) {
-  ask(`Delete the original of ${file.name}?`, h("p", { class: "note" }, `It's saved with ${names(file.with.map((id) => friend(id).name))}, and you can still open it from your drive. You get ${gb(file.size)} back on this computer.`), [cancel(), submit("Delete Original")], () => {
+  ask(`Delete the original of ${file.name}?`, h("p", { class: "note" }, `It's saved with ${names(file.with.map((id) => friend(id).name))}, and you can still open it from your drive. You get ${gb(file.size)} back on this computer.`), [cancel(), submit("Delete Original", "danger")], () => {
     file.original = false;
     draw();
     toast(`${gb(file.size)} freed up. ${file.name} is still in your drive.`);
@@ -361,8 +379,8 @@ function addFriend(g) {
 }
 
 const swatches = (now, pick) => h("div", { class: "swatches", role: "radiogroup", "aria-label": "Color" }, COLORS.map((color) =>
-  h("button", { type: "button", class: "swatch", role: "radio", "data-color": color, "aria-checked": String(color === now), "aria-label": color, onclick: (e) => {
-    for (const el of e.target.parentElement.children) el.setAttribute("aria-checked", String(el === e.target));
+  h("button", { type: "button", class: "swatch", role: "radio", "data-color": color, "aria-checked": String(color === now), tabindex: color === now ? 0 : -1, "aria-label": color, onclick: (e) => {
+    choose(e.currentTarget);
     pick(color);
   } })));
 
@@ -400,35 +418,54 @@ function openSettings() {
     h("section", null, h("h3", null, "Getting your files back"),
       h("div", { class: "row" }, h("div", null, h("b", null, "Recovery words"), h("p", { class: "fine" }, "If this computer breaks, these words open your files on a new one. Nobody else can get them back for you.")), btn("Show Words", () => { $("dialog").close(); toast("Your 12 words will show here."); })),
       ON_MAC && toggle("icloud", "Keep a locked copy in my iCloud Drive", "Only your own files, never your friends'. It uses your iCloud space.")),
-    h("section", null, h("h3", { id: "look" }, "Light or dark"),
+    h("section", null, h("h3", { id: "look" }, "Look"),
       h("div", { class: "choice", role: "radiogroup", "aria-labelledby": "look" }, [["auto", "Same as computer"], ["light", "Light"], ["dark", "Dark"]].map(([id, text]) =>
-        h("button", { type: "button", role: "radio", "aria-checked": String(id === look), onclick: (e) => {
+        h("button", { type: "button", role: "radio", "aria-checked": String(id === look), tabindex: id === look ? 0 : -1, onclick: (e) => {
           try { localStorage.setItem("look", id); } catch {}
-          for (const el of e.target.parentElement.children) el.setAttribute("aria-checked", String(el === e.target));
+          choose(e.currentTarget);
           wear(id);
         } }, text))),
-      h("label", { class: "row" }, h("div", null, h("b", null, "Let it snow"), h("p", { class: "fine" }, "Turn it off to save battery. You can still roll snowballs.")),
+      h("label", { class: "row" }, h("div", null, h("b", null, "Let it snow"), h("p", { class: "fine" }, "Turn it off to save battery. You can still roll the snow.")),
         h("input", { type: "checkbox", role: "switch", checked: settings.snow, onchange: (e) => {
           settings.snow = e.target.checked;
           snow.fall(settings.snow);
           try { localStorage.setItem("snow", settings.snow ? "on" : "off"); } catch {}
         } }))),
+    h("section", null, h("h3", null, "Preview"),
+      h("div", { class: "row" }, h("div", null, h("b", null, "Made-up friends"), h("p", { class: "fine" }, "The friends and files here aren't real yet.")), btn(data.friends.length ? "See It Empty" : "Bring Them Back", swap))),
   ], [cancel("Done")]);
 }
 const night = matchMedia("(prefers-color-scheme: dark)");
 const wear = (id) => { document.documentElement.dataset.theme = id === "auto" ? (night.matches ? "dark" : "light") : id; };
 night.addEventListener("change", () => { let id; try { id = localStorage.getItem("look"); } catch {} wear(id ?? "auto"); });
 
-async function copy(text) {
-  try { await navigator.clipboard.writeText(text); toast("Copied"); } catch { toast("Couldn't copy it. Select the code and copy it yourself."); }
+// Copies a code, and says so on the button itself.
+const copyBtn = (code, kind, more) => btn("Copy Code", async (e) => {
+  const button = e.currentTarget;
+  try { await navigator.clipboard.writeText(code); button.textContent = "Copied"; } catch { button.textContent = "Couldn't Copy"; }
+  setTimeout(() => { button.textContent = "Copy Code"; }, 2000);
+}, kind, { "aria-live": "polite", ...more });
+
+// Picks one of a few. Arrow keys work too.
+function choose(button) {
+  for (const el of button.parentElement.children) { el.setAttribute("aria-checked", String(el === button)); el.tabIndex = el === button ? 0 : -1; }
 }
+addEventListener("keydown", (e) => {
+  const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!by || e.target.role !== "radio") return;
+  e.preventDefault();
+  const all = [...e.target.parentElement.children].filter((el) => !el.disabled);
+  const next = all[(all.indexOf(e.target) + by + all.length) % all.length];
+  next.focus();
+  next.click();
+});
 
 let fade;
-function toast(text) {
-  $("toast").textContent = text;
+function toast(text, undo) {
+  $("toast").replaceChildren(h("span", null, text), ...(undo ? [btn("Undo", () => { undo(); $("toast").classList.remove("up"); }, "quiet small")] : []));
   $("toast").classList.add("up");
   clearTimeout(fade);
-  fade = setTimeout(() => $("toast").classList.remove("up"), 4000);
+  fade = setTimeout(() => $("toast").classList.remove("up"), undo ? 8000 : 4000);
 }
 
 /* ---- putting it on the screen */
@@ -437,37 +474,77 @@ function fill(id, kids) {
   $(id).classList.remove("pointing");
   const top = $(id).querySelector(".body")?.scrollTop ?? 0;
   $(id).replaceChildren(...kids.filter(Boolean));
-  $(id).querySelector(".body").scrollTop = top;
+  const body = $(id).querySelector(".body");
+  if (!body) return;
+  body.scrollTop = top;
+  body.addEventListener("scroll", () => fades(body), { passive: true });
+  fades(body);
 }
+// Fades out the bottom edge while there's more to scroll to.
+const fades = (body) => body.classList.toggle("more", body.scrollHeight - body.clientHeight - body.scrollTop > 4);
+const resized = new ResizeObserver((all) => { for (const { target } of all) target.querySelectorAll(".body").forEach(fades); });
+for (const id of ["groups", "files", "giving"]) resized.observe($(id));
+
+let inBall = ""; // what the ball was last made for, so drawing again doesn't take it out of your hand
+function drawDrives() {
+  fill("device", device());
+  fill("drives", drives());
+  const disk = data.disks[data.show];
+  snow.show({ name: disk.name, size: disk.size, own: disk.own, ground: friendsOn(disk).map((p) => ({ name: p.of, size: p.size, color: p.color })), most: Math.min(500, disk.own), locked: Boolean(data.request) });
+  const asked = data.request?.disk === data.show ? data.request.size : 0;
+  const now = `${disk.name} ${asked || (data.rolled ? "rolled" : 0)}`;
+  if (now !== inBall && !(data.rolled && !asked)) snow.ball(asked);
+  inBall = now;
+}
+// While you roll, the ball says how big it is and the button asks for that much.
+snow.watch((ball) => {
+  const size = ball ? Math.round(ball.gb / STEP_GB) * STEP_GB : 0;
+  $("ball-size").hidden = !(size >= 10);
+  if (ball) {
+    $("ball-size").textContent = gb(size);
+    $("ball-size").style.transform = `translate(${ball.x}px, ${ball.r > 27 ? ball.y : ball.y - ball.r - 14}px) translate(-50%, -50%)`;
+    $("ball-size").classList.toggle("over", ball.r <= 27);
+  }
+  const rolled = size >= 10 ? size : 0;
+  if (data.request || rolled === data.rolled) return;
+  data.rolled = rolled;
+  inBall = `${data.disks[data.show].name} ${rolled ? "rolled" : 0}`;
+  fill("device", device());
+});
 
 function draw() {
   const key = document.activeElement?.dataset.key; // the button you just pressed gets replaced, so find it again
-  for (const [id, make] of Object.entries({ device, groups, files, giving })) fill(id, make());
+  drawDrives();
+  for (const [id, make] of Object.entries({ groups, files, giving })) fill(id, make());
   if (key) [...document.querySelectorAll("[data-key]")].find((el) => el.dataset.key === key)?.focus({ preventScroll: true });
   const fresh = data.alerts.filter((a) => a.isNew).length;
   $("bell-count").hidden = !fresh;
   $("bell-count").textContent = fresh;
-  $("empty").textContent = data.friends.length ? "See it empty" : "Bring them back";
+  $("bell").setAttribute("aria-label", fresh ? `Alerts, ${fresh} new` : "Alerts");
 }
 try { settings.snow = localStorage.getItem("snow") !== "off"; } catch {}
 snow.fall(settings.snow);
 
+$("bell").prepend(icon("bell"));
+$("settings").append(icon("settings"));
 $("enter-code").addEventListener("click", enterCode);
 $("settings").addEventListener("click", openSettings);
-$("empty").addEventListener("click", () => {
+// Shows the app the way it looks before anyone has joined, and back.
+function swap() {
   data = data.friends.length ? { ...structuredClone(SAMPLE), groups: [], friends: [], files: [], sending: null, codes: [], alerts: [] } : structuredClone(SAMPLE);
   usedCodes = new Set();
+  $("dialog").close();
   draw();
-});
+}
 $("dialog").addEventListener("pointerdown", (e) => { // a click outside closes it
   const r = e.currentTarget.getBoundingClientRect();
   if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) e.currentTarget.close();
 });
 $("alerts").addEventListener("beforetoggle", (e) => {
-  if (e.newState !== "open") { for (const a of data.alerts) a.isNew = false; $("bell-count").hidden = true; return; }
+  if (e.newState !== "open") { for (const a of data.alerts) a.isNew = false; $("bell-count").hidden = true; $("bell").setAttribute("aria-label", "Alerts"); return; }
   $("alerts").replaceChildren(data.alerts.length
     ? h("ul", null, data.alerts.map((a) => h("li", null, h("div", { class: "line" }, h("b", null, a.text), h("span", { class: "fine num" }, a.time)), a.more && h("p", { class: "fine" }, a.more))))
-    : h("p", { class: "note", style: "padding: 12px 0" }, "Nothing yet. You'll hear here when a friend's PC shuts off."));
+    : h("p", { class: "note" }, "Nothing yet. You'll hear here when a friend's PC shuts off."));
 });
 
 draw();
