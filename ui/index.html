@@ -14,9 +14,11 @@
   </script>
   <link rel="stylesheet" href="styles.css">
   <script src="sample.js" defer></script>
+  <script src="snow.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
+  <canvas id="snow" aria-hidden="true"></canvas>
   <header class="bar">
     <img src="icon.svg" alt=""><h1>Storage Share</h1>
     <p class="fine">Preview with made-up friends. <button type="button" class="link" id="empty"></button></p>
@@ -32,6 +34,8 @@
     <section id="files" class="part" aria-label="Your files"></section>
     <section id="giving" class="part" aria-label="Space you give"></section>
   </main>
+  <canvas id="balls" aria-hidden="true"></canvas>
+  <div id="yard" aria-hidden="true"><p>Drag the snow to roll a snowball</p></div>
 
   <section id="alerts" class="sheet" popover aria-label="Alerts"></section>
   <dialog id="dialog" class="sheet" aria-labelledby="dialog-title"></dialog>

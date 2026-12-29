@@ -8,7 +8,7 @@ const FINDER = ON_MAC ? "Finder" : "File Explorer";
 
 let data = structuredClone(SAMPLE);
 let usedCodes = new Set();
-const settings = { startup: true, games: true, recent: 10, off: true, back: true, saved: false, icloud: false };
+const settings = { snow: true, startup: true, games: true, recent: 10, off: true, back: true, saved: false, icloud: false };
 
 const $ = (id) => document.getElementById(id);
 const gb = (n) => `${Math.round(n).toLocaleString()} GB`;
@@ -16,8 +16,9 @@ const sum = (list, get) => list.reduce((total, one) => total + get(one), 0);
 const names = (list, type = "conjunction") => new Intl.ListFormat("en", { type }).format(list);
 
 // Makes an element. Text always goes in as text, so a friend's name can never run as code.
-function h(tag, props, ...kids) {
-  const el = document.createElement(tag);
+const h = (tag, props, ...kids) => make(document.createElement(tag), props, kids);
+const svg = (tag, props, ...kids) => make(document.createElementNS("http://www.w3.org/2000/svg", tag), props, kids);
+function make(el, props, kids) {
   for (const [key, value] of Object.entries(props ?? {})) {
     if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
     else if (value === true) el.setAttribute(key, "");
@@ -72,37 +73,46 @@ function fileBlocks(f) {
 function points(where, name) {
   const point = (on) => {
     $(where).classList.toggle("pointing", on);
-    for (const el of $(where).querySelectorAll(".block, .meter i")) el.classList.toggle("lit", on && el.dataset.of === name);
+    for (const el of $(where).querySelectorAll(".block, .globe [class]")) el.classList.toggle("lit", on && el.dataset.of === name);
   };
   return { onmouseenter: () => point(true), onmouseleave: () => point(false), onfocusin: () => point(true), onfocusout: () => point(false) };
 }
 
-/* ---- the folder and the wave */
+/* ---- the snow globe and the snowball */
 
-// A folder that fills up like the drive does: the fuller it is, the more the papers stick out.
-const folder = (used) => h("div", { class: "folder", style: `--used: ${used}`, "aria-hidden": "true" }, h("i"), h("i"), h("i"), h("b", { class: "num" }, `${Math.round(used * 100)}%`));
-
-// What's on a drive: your own files, each friend's part (solid is used, pale is room), codes nobody took yet, then what's left.
-function meter(disk, r) {
-  const piece = (size, kind, more) => size > 0 && h("i", { class: kind, style: `flex-grow: ${size}`, ...more });
-  return h("div", { class: "meter", "aria-hidden": "true" }, piece(disk.own, "mine"),
-    r.shared > 0 && data.friends.map((f) => piece(f.gets, "theirs", { style: `flex-grow: ${f.gets}; --used: ${(f.using / f.gets) * 100}%`, "data-of": f.name, "data-color": groupOf(f).color })),
-    r.shared > 0 && piece(sum(data.codes, (c) => c.size), "saved"),
-    piece(r.free, "left"));
+// A drive as a snow globe. The snow is as deep as the drive is full: yours at the bottom, then each friend's part in
+// their group's color, then codes nobody took yet. When only the star on the tree sticks out, it's almost full.
+function globe(disk, r) {
+  const id = `globe-${data.disks.indexOf(disk)}`;
+  const layers = [{ size: disk.own, class: "mine", fill: `url(#${id}-snow)` }];
+  if (r.shared) layers.push(...data.friends.filter((f) => f.gets).map((f) => ({ size: f.gets, class: "theirs", "data-of": f.name, "data-color": groupOf(f).color })), { size: sum(data.codes, (c) => c.size), class: "saved" });
+  let filled = 0;
+  const snowed = layers.map(({ size, ...more }) => {
+    const y = 106 - 95 * ((filled += size) / disk.size);
+    return svg("path", { ...more, d: `M0 ${y}q15 -4 30 0t30 0t30 0t30 0V120H0z` });
+  });
+  return svg("svg", { class: "globe", viewBox: "0 0 120 142", "aria-hidden": "true" },
+    svg("defs", null, svg("linearGradient", { id: `${id}-snow`, x2: 0, y2: 1 }, svg("stop", { offset: 0.1, "stop-color": "#FFF" }), svg("stop", { offset: 1, "stop-color": "#9DB9EC" })), svg("clipPath", { id }, svg("circle", { cx: 60, cy: 57, r: 52 }))),
+    svg("path", { class: "stand", d: "M25 98H95L104 132a6 6 0 0 1-6 8H22a6 6 0 0 1-6-8z" }),
+    svg("circle", { class: "air", cx: 60, cy: 57, r: 54 }),
+    svg("g", { "clip-path": `url(#${id})` },
+      svg("circle", { class: "moon", cx: 88, cy: 32, r: 9 }),
+      svg("path", { class: "tree", d: "M60 14L74 38H67L82 62H73L92 92H28L47 62H38L53 38H46z" }),
+      svg("path", { class: "star", d: "M60 5l2.6 5.6 6.1.7-4.5 4.2 1.2 6L60 18.500l-5.400 3 1.200-6-4.500-4.200 6.100-.700z" }),
+      snowed.reverse(), // the deepest first, so each one shows as a band
+      svg("g", { class: "flurry" }, [[24, 40], [38, 22], [50, 52], [74, 20], [84, 56], [96, 44], [32, 64]].map(([cx, cy], i) => svg("circle", { cx, cy, r: 1.2 + (i % 3) * 0.5, style: `--late: ${i * -0.9}s` })))),
+    svg("circle", { class: "glass", cx: 60, cy: 57, r: 53 }),
+    svg("path", { class: "shine", d: "M20 48a42 42 0 0 1 22-31" }),
+    svg("text", { x: 60, y: 132 }, `${Math.round((disk.own / disk.size) * 100)}%`));
 }
 
-// Turns a slider into a rainbow wave. Returns it, and a way to repaint it after the slider moves.
-function wave(range, count = 40) {
-  const bars = Array.from({ length: count }, (_, i) => {
-    const tall = 34 + 34 * Math.abs(Math.sin(i * 0.55)) + 32 * Math.abs(Math.sin(i * 1.7 + 1)) * (i / count);
-    return h("i", { style: `--hue: hsl(${Math.round(215 - (215 * i) / (count - 1))} 90% 54%); height: ${Math.round(tall)}%` });
-  });
-  const paint = () => {
-    const at = (range.value - range.min) / (range.max - range.min || 1);
-    bars.forEach((bar, i) => bar.classList.toggle("lit", (i + 0.5) / count <= at));
-  };
+// Turns a slider into a snowball: it rolls to where you drag it, picks up snow, and gets bigger the more you give.
+// Returns it, and a way to repaint it after the slider moves.
+function snowball(range) {
+  const el = h("div", { class: "roll" }, h("div", { class: "trail" }), h("div", { class: "bank" }), h("div", { class: "ball" }, h("i")), range);
+  const paint = () => el.style.setProperty("--at", (range.value - range.min) / (range.max - range.min || 1));
   paint();
-  return [h("div", { class: "wave" }, h("div", { class: "bars", "aria-hidden": "true" }, bars), range), paint];
+  return [el, paint];
 }
 
 /* ---- the four parts */
@@ -121,11 +131,12 @@ function device() {
       h("div", { class: "actions" }, btn("Cancel", () => { data.request = null; draw(); }, "quiet", { "aria-label": "Cancel your request" }), btn("Copy Code", () => copy(data.request.code), "main"))),
     data.disks.map((disk) => {
       const r = room(disk);
-      return h("div", { class: "disk" }, folder(disk.own / disk.size),
+      return h("div", { class: "disk" }, globe(disk, r),
         h("div", null,
-          h("div", { class: "line" }, h("h3", null, disk.name), h("span", { class: "num" }, `${gb(disk.own)} of ${gb(disk.size)} used`)),
-          meter(disk, r),
-          h("p", { class: "fine" }, h("span", { class: r.full ? "pill" : "" }, r.full && "Almost full, ", `${gb(r.free)} left`), r.shared > 0 && `, ${gb(r.shared)} set aside for friends`)));
+          h("div", { class: "line" }, h("h3", null, disk.name), r.full && h("span", { class: "pill" }, "Almost full")),
+          h("p", { class: "left num" }, `${gb(r.free)} left`),
+          h("p", { class: "fine" }, `You've used ${gb(disk.own)} of ${gb(disk.size)}`),
+          r.shared > 0 && h("p", { class: "fine" }, `${gb(r.shared)} set aside for friends`)));
     }));
 }
 
@@ -202,12 +213,12 @@ function giving() {
       btn("Cancel", () => { data.codes = data.codes.filter((one) => one !== c); draw(); toast(`Code canceled. You have ${gb(c.size)} back.`); }, "quiet", { "aria-label": `Cancel the code ${c.code}` }))));
 }
 
-// One friend's slider. Each bar of the wave is one block.
+// One friend's slider.
 function slider(f) {
   const amount = h("p", { class: "stamp num" });
   const limit = h("p", { class: "limit fine", role: "status" });
   const range = h("input", { type: "range", min: 0, max: MOST, step: BLOCK, value: f.gets, "aria-label": `Space for ${f.name}` });
-  const [strip, paint] = wave(range, MOST / BLOCK);
+  const [ball, paint] = snowball(range);
   const show = () => {
     paint();
     amount.textContent = gb(f.gets);
@@ -230,7 +241,7 @@ function slider(f) {
   show();
   return h("div", { class: "give", "data-color": groupOf(f).color, ...points("device", f.name) },
     h("div", null, h("b", null, f.name), h("p", { class: "fine num" }, f.using ? `${gb(f.using)} used` : "Not used yet")),
-    strip, amount, limit);
+    ball, amount, limit);
 }
 
 /* ---- things that open on top */
@@ -255,8 +266,8 @@ const showCode = (title, code, note) => ask(title, [h("p", { class: "shown" }, c
 function amountPicker(size, most, label) {
   const out = h("p", { class: "big num" }, gb(size));
   const range = h("input", { type: "range", min: 10, max: most, step: BLOCK, value: size, "aria-valuetext": gb(size), oninput: () => { out.textContent = gb(range.value); range.setAttribute("aria-valuetext", gb(range.value)); paint(); } });
-  const [strip, paint] = wave(range);
-  return { body: [out, h("label", { class: "tall" }, h("span", null, label), strip)], read: () => Number(range.value) };
+  const [ball, paint] = snowball(range);
+  return { body: [out, h("label", { class: "tall" }, h("span", null, label), ball)], read: () => Number(range.value) };
 }
 
 function requestStorage() {
@@ -395,7 +406,13 @@ function openSettings() {
           try { localStorage.setItem("look", id); } catch {}
           for (const el of e.target.parentElement.children) el.setAttribute("aria-checked", String(el === e.target));
           wear(id);
-        } }, text)))),
+        } }, text))),
+      h("label", { class: "row" }, h("div", null, h("b", null, "Let it snow"), h("p", { class: "fine" }, "Turn it off to save battery. You can still roll snowballs.")),
+        h("input", { type: "checkbox", role: "switch", checked: settings.snow, onchange: (e) => {
+          settings.snow = e.target.checked;
+          snow.fall(settings.snow);
+          try { localStorage.setItem("snow", settings.snow ? "on" : "off"); } catch {}
+        } }))),
   ], [cancel("Done")]);
 }
 const night = matchMedia("(prefers-color-scheme: dark)");
@@ -432,6 +449,8 @@ function draw() {
   $("bell-count").textContent = fresh;
   $("empty").textContent = data.friends.length ? "See it empty" : "Bring them back";
 }
+try { settings.snow = localStorage.getItem("snow") !== "off"; } catch {}
+snow.fall(settings.snow);
 
 $("enter-code").addEventListener("click", enterCode);
 $("settings").addEventListener("click", openSettings);
