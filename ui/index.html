@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Storage Share</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <script>
+    // Before first paint: the saved look, else the computer's own light or dark setting.
+    let look;
+    try { look = localStorage.getItem("look"); } catch {} // storage can be blocked
+    document.documentElement.dataset.theme = look === "light" || look === "dark" ? look
+      : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  </script>
+  <link rel="stylesheet" href="styles.css">
+  <script src="sample.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="rail">
+    <div class="brand"><img src="icon.svg" alt=""><strong>Storage Share</strong></div>
+    <nav id="nav" aria-label="Main">
+      <button type="button" data-view="drive"><b>My Drive</b><span></span></button>
+      <button type="button" data-view="friends"><b>Friends</b><span></span></button>
+      <button type="button" data-view="space"><b>My Space</b><span></span></button>
+      <button type="button" data-view="settings"><b>Settings</b><span></span></button>
+    </nav>
+    <div class="foot">
+      <button type="button" class="btn" id="enter-code">Enter a Code</button>
+      <p class="fine">Preview with made-up friends. <button type="button" class="link" id="empty"></button></p>
+    </div>
+  </div>
+
+  <main id="main" tabindex="-1">
+    <header class="top">
+      <h1 id="title"></h1>
+      <div id="actions" class="actions"></div>
+      <button type="button" class="btn" id="bell" popovertarget="alerts">Alerts<i id="bell-count" class="count" hidden></i></button>
+    </header>
+    <div id="view"></div>
+  </main>
+
+  <section id="alerts" class="sheet" popover aria-label="Alerts"></section>
+  <dialog id="dialog" class="sheet" aria-labelledby="dialog-title"></dialog>
+  <p id="toast" role="status"></p>
+</body>
+</html>
