@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Storage Share</title>
+  <link rel="icon" href="../../icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="type.css">
+  <script src="../../sample.js"></script>
+  <script src="../core.js"></script>
+  <script type="module" src="main.js"></script>
+</head>
+<body class="early">
+  <canvas id="c" aria-hidden="true"></canvas>
+  <!-- The canvas paints the letters. Everything you can read, press or tab to is really here, laid over it. -->
+  <main id="ui">
+    <h1 class="sr">Storage Share</h1>
+    <section id="tl" aria-label="This computer"></section>
+    <section id="tr" aria-label="Friends"></section>
+    <section id="bl" aria-label="Your files"></section>
+    <section id="br" aria-label="Space you give"></section>
+    <section id="mid" aria-label="Codes"></section>
+    <p id="news" class="sr" role="status"></p>
+  </main>
+</body>
+</html>

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Storage Share</title>
+  <link rel="icon" href="../../icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="../../sample.js"></script>
+  <script src="../core.js"></script>
+  <script type="importmap">{ "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/jsm/", "rapier": "../vendor/rapier.js" } }</script>
+  <script type="module" src="main.js"></script>
+</head>
+<body>
+  <canvas id="world" aria-hidden="true"></canvas>
+  <main id="hud">
+    <section id="you" aria-label="This computer"></section>
+    <section id="pals" aria-label="Groups"></section>
+    <section id="food" aria-label="Your files"></section>
+    <section id="lend" aria-label="Space you give"></section>
+  </main>
+  <div id="peek" aria-hidden="true"><i></i><i></i></div>
+  <p id="say" role="status"></p>
+</body>
+</html>
