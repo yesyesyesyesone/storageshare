@@ -1,6 +1,8 @@
 // Made-up friends and files, so the layout has something to show. The real app will fill this in itself.
 // Sizes are in GB. "gives" is what a friend lends you, "gets" is what you lend them.
+const ON_MAC = /Mac/.test(navigator.platform);
 const SAMPLE = {
+  device: ON_MAC ? "MacBook Pro" : "My PC",
   groups: [
     { id: "game", name: "Game Night", color: "orange" },
     { id: "family", name: "Family", color: "green" },
@@ -22,11 +24,12 @@ const SAMPLE = {
   ],
   sending: { name: "Old laptop backup", size: 16, sent: 6, copy: 1, left: "About 6 hours left" },
   disks: [
-    { name: "Main drive", size: 500, own: 180 },
-    { name: "USB drive", size: 1000, own: 610, unplugs: true },
+    { name: ON_MAC ? "Macintosh HD" : "C: drive", size: 500, own: 455 },
+    { name: ON_MAC ? "USB drive" : "D: drive", size: 1000, own: 640, unplugs: ON_MAC },
   ],
-  disk: 0,
-  codes: [{ code: "H4TW-9KXD", size: 20, left: "23 hours left" }],
+  disk: 1, // the drive your friends' files go on
+  codes: [{ code: "H4TW-9KXD", size: 20, left: "23 hours left" }], // space you're giving that nobody has taken yet
+  request: null, // the code you made to ask for space
   alerts: [
     { text: "Leo's PC shut off", more: "You can still open everything. Sam and Maya have the other copies.", time: "4:12 PM", isNew: true },
     { text: "3D models is saved with 2 friends", more: "", time: "1:05 PM" },
@@ -34,5 +37,8 @@ const SAMPLE = {
   ],
 };
 
-// The one code that works in this preview: 50 GB more from Sam.
-const SAMPLE_CODE = { code: "K7QM-4RZP", friend: "sam", size: 50 };
+// The two codes that work in this preview: Sam giving you space, and Maya asking for some of yours.
+const SAMPLE_CODES = {
+  "K7QM-4RZP": { friend: "sam", gives: 50 },
+  "N3WT-6HBE": { friend: "maya", asks: 40 },
+};
