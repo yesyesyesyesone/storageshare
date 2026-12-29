@@ -1,47 +1,38 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>Storage Share</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <script>
-    // Before first paint: the saved look, else the computer's own light or dark setting.
-    let look;
-    try { look = localStorage.getItem("look"); } catch {} // storage can be blocked
-    document.documentElement.dataset.theme = look === "light" || look === "dark" ? look
-      : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  </script>
+  <link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
   <script src="sample.js" defer></script>
-  <script src="snow.js" defer></script>
+  <script src="core.js" defer></script>
+  <script src="juice.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
   <header class="bar">
-    <img src="icon.svg" alt=""><h1>Storage Share</h1>
-    <button type="button" class="btn quiet" id="enter-code">Enter a Code</button>
-    <button type="button" class="btn quiet icon" id="bell" popovertarget="alerts" aria-label="Alerts" title="Alerts"><i id="bell-count" class="count" hidden></i></button>
-    <button type="button" class="btn quiet icon" id="settings" aria-label="Settings" title="Settings"></button>
+    <h1>Storage Share</h1>
+    <span class="bar-note">Sample data</span>
+    <button type="button" class="btn icon" id="bell" popovertarget="alerts" aria-label="Alerts" title="Alerts"></button>
+    <button type="button" class="btn icon" id="settings" aria-label="Settings" title="Settings"></button>
+    <button type="button" class="btn" id="redeem">Redeem a code</button>
+    <button type="button" class="btn solid" id="share">Share with a friend</button>
   </header>
 
-  <!-- One screen in four parts: this computer, your groups, your files, and what you give -->
-  <main>
-    <section class="part" aria-label="This computer">
-      <div class="sky">
-        <canvas id="snow" aria-hidden="true"></canvas>
-        <div id="device"></div>
-        <p id="ball-size" class="num" aria-hidden="true" hidden></p>
-      </div>
-      <div id="drives"></div>
-    </section>
-    <section id="groups" class="part" aria-label="Groups"></section>
-    <section id="files" class="part" aria-label="Your files"></section>
-    <section id="giving" class="part" aria-label="Space you give"></section>
+  <!-- One screen, four tiles -->
+  <main class="board">
+    <section class="tile" id="computer" aria-label="This computer"></section>
+    <section class="tile" id="friends" aria-label="Friends"></section>
+    <section class="tile" id="files" aria-label="Your files"></section>
+    <section class="tile" id="giving" aria-label="Space you give"></section>
   </main>
 
   <section id="alerts" class="sheet" popover aria-label="Alerts"></section>
   <dialog id="dialog" class="sheet" aria-labelledby="dialog-title"></dialog>
-  <div id="toast" role="status"></div>
+  <div id="toast" role="status" popover="manual"></div>
 </body>
 </html>

@@ -4,8 +4,8 @@ const ON_MAC = /Mac/.test(navigator.platform);
 const SAMPLE = {
   device: ON_MAC ? "MacBook Pro" : "My PC",
   groups: [
-    { id: "game", name: "Game Night", color: "orange" },
-    { id: "family", name: "Family", color: "green" },
+    { id: "game", name: "Game Night", color: "lilac" },
+    { id: "family", name: "Family", color: "lime" },
   ],
   friends: [
     { id: "sam", name: "Sam", pc: "Gaming PC", group: "game", on: true, gives: 200, gets: 50, using: 22, alerts: true },
@@ -22,7 +22,7 @@ const SAMPLE = {
     { name: "Old school projects", size: 12, with: ["maya", "leo"], here: true },
     { name: "3D models", size: 8, with: ["maya", "leo"], here: false, original: true }, // the one you dragged in is still on this computer
   ],
-  sending: { name: "Old laptop backup", size: 16, sent: 6, copy: 1, left: "About 6 hours left" },
+  sending: { name: "Old laptop backup", size: 16, sent: 6, copy: 1 },
   disks: [
     { name: ON_MAC ? "Macintosh HD" : "C: drive", size: 500, own: 455 },
     { name: ON_MAC ? "USB drive" : "D: drive", size: 1000, own: 640, unplugs: ON_MAC },
@@ -30,7 +30,6 @@ const SAMPLE = {
   disk: 1, // the drive your friends' files go on
   codes: [{ code: "H4TW-9KXD", size: 20, left: "23 hours left" }], // space you're giving that nobody has taken yet
   request: null, // the code you made to ask for space
-  rolled: 0, // how much snow is in the ball right now
   alerts: [
     { text: "Leo's PC shut off", more: "You can still open everything. Sam and Maya have the other copies.", time: "4:12 PM", isNew: true },
     { text: "3D models is saved with 2 friends", more: "", time: "1:05 PM" },
