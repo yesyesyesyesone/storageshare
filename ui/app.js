@@ -72,9 +72,37 @@ function fileBlocks(f) {
 function points(where, name) {
   const point = (on) => {
     $(where).classList.toggle("pointing", on);
-    for (const el of $(where).querySelectorAll(".block")) el.classList.toggle("lit", on && el.dataset.of === name);
+    for (const el of $(where).querySelectorAll(".block, .meter i")) el.classList.toggle("lit", on && el.dataset.of === name);
   };
   return { onmouseenter: () => point(true), onmouseleave: () => point(false), onfocusin: () => point(true), onfocusout: () => point(false) };
+}
+
+/* ---- the folder and the wave */
+
+// A folder that fills up like the drive does: the fuller it is, the more the papers stick out.
+const folder = (used) => h("div", { class: "folder", style: `--used: ${used}`, "aria-hidden": "true" }, h("i"), h("i"), h("i"), h("b", { class: "num" }, `${Math.round(used * 100)}%`));
+
+// What's on a drive: your own files, each friend's part (solid is used, pale is room), codes nobody took yet, then what's left.
+function meter(disk, r) {
+  const piece = (size, kind, more) => size > 0 && h("i", { class: kind, style: `flex-grow: ${size}`, ...more });
+  return h("div", { class: "meter", "aria-hidden": "true" }, piece(disk.own, "mine"),
+    r.shared > 0 && data.friends.map((f) => piece(f.gets, "theirs", { style: `flex-grow: ${f.gets}; --used: ${(f.using / f.gets) * 100}%`, "data-of": f.name, "data-color": groupOf(f).color })),
+    r.shared > 0 && piece(sum(data.codes, (c) => c.size), "saved"),
+    piece(r.free, "left"));
+}
+
+// Turns a slider into a rainbow wave. Returns it, and a way to repaint it after the slider moves.
+function wave(range, count = 40) {
+  const bars = Array.from({ length: count }, (_, i) => {
+    const tall = 34 + 34 * Math.abs(Math.sin(i * 0.55)) + 32 * Math.abs(Math.sin(i * 1.7 + 1)) * (i / count);
+    return h("i", { style: `--hue: hsl(${Math.round(215 - (215 * i) / (count - 1))} 90% 54%); height: ${Math.round(tall)}%` });
+  });
+  const paint = () => {
+    const at = (range.value - range.min) / (range.max - range.min || 1);
+    bars.forEach((bar, i) => bar.classList.toggle("lit", (i + 0.5) / count <= at));
+  };
+  paint();
+  return [h("div", { class: "wave" }, h("div", { class: "bars", "aria-hidden": "true" }, bars), range), paint];
 }
 
 /* ---- the four parts */
@@ -93,13 +121,11 @@ function device() {
       h("div", { class: "actions" }, btn("Cancel", () => { data.request = null; draw(); }, "quiet", { "aria-label": "Cancel your request" }), btn("Copy Code", () => copy(data.request.code), "main"))),
     data.disks.map((disk) => {
       const r = room(disk);
-      return h("div", { class: "disk" },
-        h("div", { class: "line" }, h("h3", null, disk.name), h("span", { class: "num" }, `${gb(disk.own)} of ${gb(disk.size)} used`)),
-        h("div", { class: "blocks wide", "aria-hidden": "true" }, blocks(disk.own, "own"),
-          r.shared > 0 && data.friends.map((f) => blocks(f.gets, "", (i) => ({ class: `block ${i < Math.round(f.using / BLOCK) ? "full" : "room"}`, "data-of": f.name, "data-color": groupOf(f).color }))),
-          r.shared > 0 && blocks(sum(data.codes, (c) => c.size), "saved"),
-          blocks(r.free)),
-        h("p", { class: "fine num" }, r.full && h("b", null, "Almost full, "), `${gb(r.free)} left`, r.shared > 0 && `, ${gb(r.shared)} set aside for friends`));
+      return h("div", { class: "disk" }, folder(disk.own / disk.size),
+        h("div", null,
+          h("div", { class: "line" }, h("h3", null, disk.name), h("span", { class: "num" }, `${gb(disk.own)} of ${gb(disk.size)} used`)),
+          meter(disk, r),
+          h("p", { class: "fine" }, h("span", { class: r.full ? "pill" : "" }, r.full && "Almost full, ", `${gb(r.free)} left`), r.shared > 0 && `, ${gb(r.shared)} set aside for friends`)));
     }));
 }
 
@@ -176,14 +202,14 @@ function giving() {
       btn("Cancel", () => { data.codes = data.codes.filter((one) => one !== c); draw(); toast(`Code canceled. You have ${gb(c.size)} back.`); }, "quiet", { "aria-label": `Cancel the code ${c.code}` }))));
 }
 
-// One friend's slider. You drag along the blocks themselves.
+// One friend's slider. Each bar of the wave is one block.
 function slider(f) {
-  const strip = h("div", { class: "blocks", "aria-hidden": "true" });
   const amount = h("p", { class: "stamp num" });
   const limit = h("p", { class: "limit fine", role: "status" });
   const range = h("input", { type: "range", min: 0, max: MOST, step: BLOCK, value: f.gets, "aria-label": `Space for ${f.name}` });
+  const [strip, paint] = wave(range, MOST / BLOCK);
   const show = () => {
-    strip.replaceChildren(...Array.from({ length: MOST / BLOCK }, (_, i) => block(i < Math.round(f.using / BLOCK) ? "full" : i < f.gets / BLOCK ? "room" : "")));
+    paint();
     amount.textContent = gb(f.gets);
     range.setAttribute("aria-valuetext", gb(f.gets));
   };
@@ -204,7 +230,7 @@ function slider(f) {
   show();
   return h("div", { class: "give", "data-color": groupOf(f).color, ...points("device", f.name) },
     h("div", null, h("b", null, f.name), h("p", { class: "fine num" }, f.using ? `${gb(f.using)} used` : "Not used yet")),
-    h("div", { class: "reach" }, strip, range), amount, limit);
+    strip, amount, limit);
 }
 
 /* ---- things that open on top */
@@ -228,8 +254,9 @@ const showCode = (title, code, note) => ask(title, [h("p", { class: "shown" }, c
 // Picks an amount of space. Returns what to put in the dialog and a way to read it.
 function amountPicker(size, most, label) {
   const out = h("p", { class: "big num" }, gb(size));
-  const range = h("input", { type: "range", min: 10, max: most, step: BLOCK, value: size, "aria-valuetext": gb(size), oninput: () => { out.textContent = gb(range.value); range.setAttribute("aria-valuetext", gb(range.value)); } });
-  return { body: [out, h("label", null, h("span", null, label), h("div", { class: "well" }, range))], read: () => Number(range.value) };
+  const range = h("input", { type: "range", min: 10, max: most, step: BLOCK, value: size, "aria-valuetext": gb(size), oninput: () => { out.textContent = gb(range.value); range.setAttribute("aria-valuetext", gb(range.value)); paint(); } });
+  const [strip, paint] = wave(range);
+  return { body: [out, h("label", { class: "tall" }, h("span", null, label), strip)], read: () => Number(range.value) };
 }
 
 function requestStorage() {

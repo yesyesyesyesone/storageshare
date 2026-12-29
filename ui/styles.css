@@ -1,12 +1,13 @@
-/* Storage Share app. The case is plain aluminium, and the only color in it is the color you give a group.
-   Everything about space is drawn in blocks, and a block is always 5 GB. */
+/* Storage Share app. The case is plain aluminium so the color can go to space: a folder for each drive,
+   a rainbow wave for what you give, and the color of each group. A block, or a bar of the wave, is 5 GB. */
 :root {
   color-scheme: light;
   --shell: #ECEEF0; --plate: #F6F7F8; --well: #E0E4E7; /* the case, a panel on it, something sunk into it */
   --ink: #15191D; --ink-2: #48525B; --ink-3: #626D77; --ink-4: #8B959E;
   --etch: rgb(21 25 29 / 0.11); --edge: rgb(21 25 29 / 0.26); /* a line between things, the outline of a control */
   --slot: #D6DBDF; /* an empty block */
-  --orange: #D4551A; --green: #2E7D4F; --blue: #2C63C8; --pink: #B83A78; --gold: #9A6A00;
+  --orange: #FF6A2B; --green: #1DB865; --blue: #3A5BFF; --pink: #FF3F80; --gold: #FFB31F;
+  --mine: #4DAEFF; --warn: #8A4300; --warn-back: #FFE6C7; /* your own files, and almost full */
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -14,7 +15,8 @@
   --ink: #ECEFF1; --ink-2: #B4BDC4; --ink-3: #929CA5; --ink-4: #6C767F;
   --etch: rgb(236 239 241 / 0.11); --edge: rgb(236 239 241 / 0.28);
   --slot: #2B3136;
-  --orange: #F0814A; --green: #5FB583; --blue: #7BA2F0; --pink: #E07DAE; --gold: #D9A53A;
+  --orange: #FF7A40; --green: #2FCB78; --blue: #6680FF; --pink: #FF5C94; --gold: #FFBE3D;
+  --warn: #FFC58A; --warn-back: #4A2C0C;
 }
 :root {
   --stamp: "DIN Alternate", Bahnschrift, "Avenir Next", system-ui, sans-serif; /* the lettering stamped on hardware. Mac has the first, Windows the second */
@@ -67,11 +69,19 @@ label > span:not(.num), .label { display: block; margin-bottom: 6px; font-weight
 [role="switch"]::before { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 3px; background: var(--ink-4); transition: transform 180ms var(--slide), background-color 160ms; }
 [role="switch"]:checked { border-color: var(--ink); background: var(--ink); }
 [role="switch"]:checked::before { background: var(--shell); transform: translateX(16px); }
-[type="range"] { appearance: none; width: 100%; height: 34px; margin: 0; background: none; cursor: pointer; }
-[type="range"]::-webkit-slider-runnable-track { height: 34px; }
-[type="range"]::-moz-range-track { height: 34px; }
-[type="range"]::-webkit-slider-thumb { appearance: none; width: 10px; height: 34px; border: 2px solid var(--shell); border-radius: 4px; background: var(--ink); }
-[type="range"]::-moz-range-thumb { width: 6px; height: 30px; border: 2px solid var(--shell); border-radius: 4px; background: var(--ink); }
+
+/* ---- the rainbow wave: a slider on top of colored bars */
+.wave { --tall: 38px; position: relative; height: var(--tall); }
+.tall .wave { --tall: 72px; }
+.wave .bars { display: flex; align-items: center; gap: 2px; height: 100%; padding: 0 7px; }
+.wave i { flex: 1; min-width: 0; border-radius: 3px; background: color-mix(in srgb, var(--hue) 26%, var(--shell)); transform: scaleY(0.7); transition: transform 220ms var(--slide), background-color 120ms; }
+.wave i.lit { background: var(--hue); transform: none; }
+.wave input { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: none; cursor: grab; }
+.wave input:active { cursor: grabbing; }
+.wave input::-webkit-slider-runnable-track { height: var(--tall); }
+.wave input::-moz-range-track { height: var(--tall); }
+.wave input::-webkit-slider-thumb { appearance: none; width: 14px; height: var(--tall); border: 3px solid var(--ink); border-radius: 7px; background: var(--plate); }
+.wave input::-moz-range-thumb { box-sizing: border-box; width: 14px; height: var(--tall); border: 3px solid var(--ink); border-radius: 7px; background: var(--plate); }
 
 /* ---- the bar, then one screen in four parts */
 .bar { display: flex; align-items: center; gap: 8px; padding: 10px 28px; border-bottom: 1px solid var(--etch); }
@@ -87,23 +97,36 @@ main { display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minma
 .block { display: block; min-width: 0; border-radius: 3px; background: var(--slot); transition: opacity 160ms; }
 .block.room { background: color-mix(in srgb, var(--group) 26%, var(--shell)); }
 .block.full { background: var(--group); }
-.block.own { background: var(--ink-3); }
 .block.saved { background: repeating-linear-gradient(135deg, var(--ink-3) 0 2px, var(--shell) 2px 5px); }
 .off .block.full { background: none; box-shadow: inset 0 0 0 2px var(--group); }
 .off .block.room { background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--group) 45%, var(--shell)); }
-.pointing .blocks .block:not(.lit) { opacity: 0.22; }
+.pointing .blocks .block:not(.lit), .pointing .meter i:not(.lit) { opacity: 0.22; }
 
 .blocks { display: grid; gap: 2px; }
-.blocks.wide { grid-template-columns: repeat(50, minmax(0, 1fr)); grid-auto-rows: 10px; } /* 250 GB on a row, so a bigger drive looks bigger */
-.blocks.wide .block { border-radius: 2px; }
 .blocks.strip-of { grid-template-columns: repeat(40, minmax(0, 1fr)); grid-auto-rows: 12px; }
 .blocks.strip-of .block { border-radius: 2px; }
 .off .blocks.strip-of .block.full { box-shadow: inset 0 0 0 1.5px var(--group); }
 
 /* ---- top left: this computer */
-.disk + .disk { margin-top: 18px; }
-.disk .fine b { color: var(--ink); }
-.disk .blocks { margin: 6px 0; }
+.disk { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 22px; }
+.disk + .disk { margin-top: 22px; }
+.meter { display: flex; gap: 2px; height: 14px; margin: 8px 0; border-radius: 7px; overflow: hidden; }
+.meter i { flex: 0 1 0; min-width: 0; background: var(--slot); transition: opacity 160ms; }
+.meter .mine { background: var(--mine); }
+.meter .theirs { background: linear-gradient(90deg, var(--group) var(--used), color-mix(in srgb, var(--group) 34%, var(--shell)) var(--used)); }
+.meter .saved { background: repeating-linear-gradient(135deg, var(--ink-3) 0 2px, var(--shell) 2px 5px); }
+.pill { display: inline-block; padding: 2px 10px; border-radius: 12px; background: var(--warn-back); color: var(--warn); font-weight: 600; }
+
+/* The folder is sized in em, so a narrow part only has to shrink its type. */
+.folder { position: relative; width: 6.5em; height: 5.1em; margin: 0.2em; font-size: 17px; }
+.folder::before { content: ""; position: absolute; inset: 0.9em 0 0; border-radius: 0.75em; background: #58B4FF; }
+.folder::after { content: ""; position: absolute; top: 0.4em; left: 0; width: 2.6em; height: 1.2em; border-radius: 0.6em 0.6em 0 0; background: #58B4FF; }
+.folder i { position: absolute; z-index: 1; inset: calc(var(--top) + (1 - var(--used)) * 2.8em) 0.6em 0.5em; border-radius: 0.5em; background: var(--paper); transform: rotate(var(--lean)); transition: transform 350ms var(--slide); }
+.folder i:nth-child(1) { --paper: #FF3F80; --top: -0.4em; --lean: -4deg; }
+.folder i:nth-child(2) { --paper: #FFBF1F; --top: 0.2em; --lean: 3deg; }
+.folder i:nth-child(3) { --paper: #1EC36A; --top: 0.8em; --lean: -2deg; }
+.disk:hover .folder i { transform: translateY(-0.35em) rotate(var(--lean)); }
+.folder b { position: absolute; inset: 2.1em -0.2em 0; z-index: 2; display: grid; place-items: center; border-radius: 0.75em; background: linear-gradient(#3D9BF5F2, #1D78DCF7); color: #FFF; font: 700 1.3em/1 var(--stamp); }
 .strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 8px; background: var(--plate); }
 
 /* ---- top right: groups */
@@ -128,18 +151,14 @@ main { display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minma
 .files .num { color: var(--ink-2); }
 .progress { display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; max-width: 220px; height: 10px; margin-top: 6px; }
 .progress .block { border-radius: 2px; }
-.progress .own { background: var(--ink); }
+.progress .own { background: var(--mine); }
 
 /* ---- bottom right: what you give */
 .from { align-items: center; justify-content: flex-start; margin-bottom: 8px; color: var(--ink-2); }
 .gives { margin-top: 8px; }
-.give { display: grid; grid-template-columns: 84px minmax(0, 1fr) 68px; align-items: center; gap: 0 16px; padding: 7px 0; border-top: 1px solid var(--etch); }
+.give { display: grid; grid-template-columns: 84px minmax(0, 1fr) 68px; align-items: center; gap: 0 16px; padding: 6px 0; border-top: 1px solid var(--etch); }
 .give .stamp { text-align: right; }
 .give .limit { grid-column: 1 / -1; }
-.reach { position: relative; height: 34px; }
-.reach .blocks { grid-template-columns: repeat(40, minmax(0, 1fr)); grid-auto-rows: 22px; padding: 6px 5px; pointer-events: none; }
-.reach .block { border-radius: 2px; }
-.reach input { position: absolute; inset: 0; }
 .ticket { display: flex; align-items: center; gap: 4px; padding: 8px 0; border-top: 1px solid var(--etch); }
 .ticket > div { margin-right: auto; }
 
@@ -155,8 +174,6 @@ main { display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minma
 .swatches { display: flex; gap: 10px; }
 .swatch { flex: none; width: 32px; height: 32px; padding: 0; border: 3px solid var(--plate); border-radius: 7px; background: var(--group); box-shadow: 0 0 0 1px var(--edge); cursor: pointer; }
 .swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--ink); }
-.well { padding: 3px 4px; border: 1px solid var(--edge); border-radius: 6px; background: var(--well); }
-.well [type="range"] { display: block; }
 
 /* ---- things that open on top */
 .sheet { border: 1px solid var(--edge); border-radius: 12px; background: var(--plate); color: var(--ink); }
@@ -181,8 +198,10 @@ dialog .actions { justify-content: flex-end; }
 @container (max-width: 400px) {
   .part > header { flex-wrap: wrap; padding: 16px 16px 10px; }
   .part > .body { padding: 0 16px 16px; }
-  .blocks.wide, .blocks.strip-of, .reach .blocks { gap: 1px; }
-  .blocks.wide .block, .blocks.strip-of .block, .reach .block { border-radius: 1px; }
+  .disk { gap: 0 14px; }
+  .folder { font-size: 10px; }
+  .blocks.strip-of, .wave .bars { gap: 1px; }
+  .blocks.strip-of .block, .wave i { border-radius: 1px; }
   .off .blocks.strip-of .block.full { box-shadow: inset 0 0 0 1px var(--group); }
   .friend, .give { grid-template-columns: 62px minmax(0, 1fr) auto; column-gap: 10px; }
   .give { grid-template-columns: 82px minmax(0, 1fr) auto; }
