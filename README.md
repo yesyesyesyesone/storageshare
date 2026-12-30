@@ -2,21 +2,23 @@
 
 **Your friends' empty space, as a drive on your computer.**
 
-> **Status: planning.** There is nothing to download yet. This page describes what Storage Share is going to be.
+> **Status: early version.** It runs from the code, and two computers can connect with a code over the internet. The Mac drive works. The Windows one is written but hasn't been tried on a real PC yet, so don't keep your only copy of anything in it.
 
 Your laptop is full. Your friend's PC has 200 GB sitting empty. Storage Share turns that empty space into a drive on your laptop that you use like any other drive.
 
-## How it will work
+## How it works
 
-1. Your friend picks how much space to share, like 200 GB, and gets a code.
-2. You type in the code, and your friend clicks Allow.
+1. Your friend picks how much space to share, like 200 GB, and gets a code. It works once.
+2. You type in the code while they have Storage Share open.
 3. A **Storage Share** drive shows up in Finder or File Explorer.
-4. You drag files in. They get locked, then saved on your friends' computers.
+4. You drop files on the app. They get locked, then saved on two friends' computers.
 5. You open a file like normal, and it comes back over the internet.
 
 You always see all your files and folders. The files themselves live on your friends' computers, so they don't fill up yours.
 
-## Planned features
+## Features
+
+Recovery words, the iCloud copy and "Keep on this laptop" for whole folders aren't built yet.
 
 **Your files**
 
@@ -46,19 +48,30 @@ You always see all your files and folders. The files themselves live on your fri
 - It's best for things you don't open much, like old projects, photos and downloads. Don't run games from it.
 - Only share space with people you trust.
 
-## How it will be built
+## Try it
 
-- [rclone](https://rclone.org) for the drive, the encryption and loading only the parts of a file you need
-- [iroh](https://www.iroh.computer) for connecting two computers directly
-- Mac and Windows first
+You need [Node.js](https://nodejs.org) 24 or newer.
 
-These are the current picks and still need to be tested together.
+```bash
+npm ci --ignore-scripts
+npm start
+```
+
+`npm run practice` opens it with made-up friends and files, so you can click everything.
+
+## How it's built
+
+- [iroh](https://www.iroh.computer) connects two computers directly, and what they send is encrypted. If a router won't allow that, it goes through iroh's free public relay, which is very slow (about 50 KB a second). The relay can see your IP address and how much you send, but not what.
+- Files are locked with AES-256 before they leave.
+- The Mac drive is WebDAV. On Windows it uses the same system OneDrive does.
 
 ## Roadmap
 
-- [ ] Test the drive on one Mac with a pretend friend
-- [ ] Connect two real computers with a code
-- [ ] Two copies, checks and recovery words
-- [ ] Groups, sliders, usage and codes for space
-- [ ] Shut-off alerts and the iCloud copy
+- [x] Test the drive on one Mac with a pretend friend
+- [x] Connect with a code over the internet
+- [x] Two copies, and checking both before deleting
+- [x] Groups, sliders, usage and codes for space
+- [x] Shut-off alerts
+- [ ] Try the drive on a real Windows PC
+- [ ] Recovery words and the iCloud copy
 - [ ] First version to download

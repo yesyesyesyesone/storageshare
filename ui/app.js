@@ -106,7 +106,7 @@ function files() {
   const s = core.sending(), list = core.files().reverse(), { free } = core.drive();
   return [
     h("div", { class: "head" }, h("h2", null, "Your files"), h("div", null, core.hasDrive && btn(`Open in ${EXPLORER}`, async () => say(await core.showDrive())), btn("Add a file", () => chooser.click(), "dark"))),
-    core.friends().length > 0 && h("p", { class: "note" }, `Room for ${gb(Math.max(0, free))} more. Every file is saved twice.`),
+    core.friends().length > 0 && h("p", { class: "note" }, core.friends().filter((f) => f.gives > 0).length < 2 ? "Every file is saved with two friends, so you need space from one more." : `Room for ${gb(Math.max(0, free))} more. Every file is saved twice.`),
     s || list.length ? h("ul", { class: "list" },
       s && h("li", { "data-color": core.friend(s.to).color, id: "sending", style: `--part: ${whole(s)}` }, h("span", { class: "name" }, s.name), h("span", { class: "soft" }, s.waiting ? `Waiting for ${core.friend(s.to).name}` : `Pouring into ${core.friend(s.to).name}`), btn(s.paused ? "Resume" : "Pause", core.pause, "small", { "data-key": "pause" }), h("span", { class: "size soft" }, gb(s.size))),
       core.line().map((f) => h("li", null, h("span", { class: "name" }, f.name), h("span", { class: "soft" }, "Next"), h("span", { class: "size soft" }, gb(f.size)))),
@@ -175,7 +175,7 @@ function pickSize({ title, note, start, most, tall, color, create, after }) {
     code ? h("div", { class: "glass" }, glass("pick", size / tall)) : pour,
     h("div", null, h("h2", { id: "dialog-title" }, code ? "Send this to a friend" : title), h("p", { class: "soft" }, code ? after(size) : note),
       code ? h("p", { class: "num code" }, code) : amount,
-      code ? acts(btn("Done", close), copy(code, "dark")) : acts(btn("Cancel", close), btn("Get a code", () => { const made = create(size); if (say(made)) show(made.code); }, "dark")))),
+      code ? acts(btn("Done", close), copy(code, "dark")) : acts(btn("Cancel", close), btn("Get a code", async () => { const made = await create(size); if (say(made)) { size = made.size ?? size; show(made.code); } }, "dark")))),
     !code && color === "you" && waitingCodes());
   show();
 }
@@ -186,11 +186,11 @@ function waitingCodes() {
     return row;
   }));
 }
-const request = () => pickSize({ title: "How much do you need?", note: "Pull the juice up or down.", start: 50, most: MOST, tall: MOST, color: "full", create: (n) => core.ask(n), after: (n) => `When they say yes, you get ${gb(n)}.` });
+const request = () => pickSize({ title: "How much do you need?", note: "Pull the juice up or down.", start: 50, most: MOST, tall: MOST, color: "full", create: (n) => core.ask(n), after: (n) => (core.real ? `When they enter it, you get up to ${gb(n)}. Keep Storage Share open until then.` : `When they say yes, you get ${gb(n)}.`) });
 function share() {
   const { spare, name } = core.giving();
   if (spare < 10) return toast(`${name} doesn't have any space to spare`);
-  pickSize({ title: "How much do you want to give?", note: `You have ${gb(spare)} to spare on ${name}.`, start: 50, most: spare, tall: Math.max(spare, 50), color: "you", create: (n) => core.giveCode(n), after: (n) => `It gives them ${gb(n)}, and works for 24 hours.` });
+  pickSize({ title: "How much do you want to give?", note: `You have ${gb(spare)} to spare on ${name}.`, start: 50, most: spare, tall: Math.max(spare, 50), color: "you", create: (n) => core.giveCode(n), after: (n) => `It gives them ${gb(n)}, and works once in the next 24 hours.${core.real ? " Keep Storage Share open until they use it." : ""}` });
 }
 // Old files: tick what can go, and it moves to two friends.
 const ago = (when) => { const days = Math.round((Date.now() - when) / 864e5), n = days < 60 ? days : days < 700 ? Math.round(days / 30.4) : Math.round(days / 365); return `${n} ${days < 60 ? "days" : days < 700 ? "months" : "years"} ago`; };
@@ -213,13 +213,18 @@ function freeUp() {
     h("label", { class: "line" }, h("span", null, "Keep doing this by itself"), itself), acts(btn("Cancel", close), go));
 }
 function redeem() {
-  const wrong = h("p", { class: "wrong", role: "alert" }), field = h("input", { class: "field code", "aria-label": "Code", placeholder: "K7QM-4RZP", maxlength: 12, autocomplete: "off", spellcheck: "false" });
-  sheet("Enter a code", "The one your friend sent you.", h("form", { onsubmit: (e) => {
+  const wrong = h("p", { class: "wrong", role: "alert" }), field = h("input", { class: "field code", "aria-label": "Code", placeholder: "K7QM-4RZP-9XDA", maxlength: 24, autocomplete: "off", spellcheck: "false" });
+  const enter = h("button", { class: "btn dark" }, "Enter");
+  sheet("Enter a code", "The one your friend sent you.", h("form", { onsubmit: async (e) => {
     e.preventDefault();
-    const { ok, no } = core.redeem(field.value);
+    if (enter.disabled) return;
+    enter.disabled = true; enter.textContent = core.real ? "Finding them" : "Enter"; wrong.textContent = "";
+    const { ok, no } = await core.redeem(field.value);
+    enter.disabled = false; enter.textContent = "Enter";
     if (no) { wrong.textContent = no; field.select(); return; }
-    close(); toast(ok);
-  } }, field, wrong, h("div", { class: "acts", style: "margin-top: 14px" }, btn("Cancel", close), h("button", { class: "btn dark" }, "Enter"))));
+    if (field.isConnected) close();
+    toast(ok);
+  } }, field, wrong, h("div", { class: "acts", style: "margin-top: 14px" }, btn("Cancel", close), enter)));
   field.focus();
 }
 const swatches = (now, pick) => h("div", { class: "colors", role: "group", "aria-label": "Color" }, COLORS.map((c) => h("button", { type: "button", "data-color": c, "aria-label": c, "aria-pressed": String(c === now), onclick: (e) => {
@@ -236,7 +241,8 @@ function newGroup() {
 const editGroup = (g) => sheet(g.name, g.friends.length ? names(g.friends.map((f) => f.name)) : "Nobody here yet", swatches(g.color, (c) => core.recolor(g.id, c)), acts(btn("Done", close, "dark")));
 function aboutFriend(id) {
   const f = core.friend(id);
-  sheet(f.name, `${f.pc}, ${f.on ? "on right now" : "turned off"}`,
+  const choices = core.into && core.groups().length > 1 && h("div", { class: "choice", role: "group", "aria-label": "Group", style: "margin-top: 18px" }, core.groups().map((g) => h("button", { type: "button", "aria-pressed": String(g.id === f.group), onclick: async () => { await core.into(id, g.id); aboutFriend(id); } }, g.name)));
+  sheet(f.name, `${f.pc}, ${f.on ? "on right now" : "turned off"}${f.on && f.how && !f.how.direct ? ". Your routers won't connect directly, so files move slowly" : ""}`, choices,
     h("div", { class: "lines" }, line("Gives you", gb(f.gives)), line("You're using", gb(f.used)), line("You give them", gb(f.gets)), line("They're using", gb(f.using))),
     core.practice && h("label", { class: "line" }, h("span", null, `${f.name}'s PC is on`), h("input", { type: "checkbox", role: "switch", class: "switch", checked: f.on, onchange: (e) => core.turn(id, e.target.checked) })),
     acts(f.gets > 0 && !f.leaving && btn("Take my space back", () => { core.takeBack(id); close(); toast(f.using ? `${f.name}'s ${gb(f.using)} moves somewhere safe first` : `You took back ${gb(f.gets)}`); }), btn("Done", close, "dark")));
@@ -253,11 +259,13 @@ try { Object.assign(saved, JSON.parse(localStorage.getItem("settings"))); } catc
 const toggle = (id, name, note) => h("label", { class: "line" }, h("div", null, h("p", null, name), note && h("p", { class: "soft" }, note)), h("input", { type: "checkbox", role: "switch", class: "switch", checked: saved[id], onchange: (e) => { saved[id] = e.target.checked; try { localStorage.setItem("settings", JSON.stringify(saved)); } catch {} } }));
 function settings() {
   const { disks } = core.computer(), now = core.giving().name;
+  const called = core.real && h("input", { class: "field", "aria-label": "Your name", value: core.me(), maxlength: 40, autocomplete: "off", onchange: (e) => { if (e.target.value.trim()) core.rename(e.target.value.trim()); } });
   sheet("Settings", "",
-    h("p", { style: "margin-top: 18px" }, "Give space from"), h("div", { class: "choice", role: "group", "aria-label": "Give space from" }, disks.map((d, i) => h("button", { type: "button", "aria-pressed": String(d.name === now), onclick: () => { if (say(core.shareFrom(i))) settings(); } }, d.name))),
+    called && [h("p", { style: "margin-top: 18px" }, "The name your friends see"), called],
+    h("p", { style: "margin-top: 18px" }, "Give space from"), h("div", { class: "choice", role: "group", "aria-label": "Give space from" }, disks.map((d, i) => h("button", { type: "button", "aria-pressed": String(d.name === now), onclick: async () => { if (say(await core.shareFrom(i))) settings(); } }, d.name))),
     h("p", { style: "margin-top: 18px" }, "Move out files I haven't opened in"), h("div", { class: "choice", role: "group", "aria-label": "Move out files I haven't opened in" }, HOW_LONG.map(([days, name]) => h("button", { type: "button", "aria-pressed": String(days === core.old().days), onclick: async () => { await core.setOld({ days }); settings(); } }, name))),
-    h("div", { class: "lines" }, h("label", { class: "line" }, h("span", null, "Do that by itself"), h("input", { type: "checkbox", role: "switch", class: "switch", checked: core.old().auto, onchange: (e) => core.setOld({ auto: e.target.checked }) })), toggle("alerts", "Tell me when a friend's PC turns off"), toggle("startup", "Open when this computer starts"), ON_MAC && toggle("icloud", "Keep a locked copy in iCloud", "Only your files. Uses your iCloud space."),
-      core.code && h("div", { class: "line" }, h("div", null, h("p", null, "Recovery code"), h("p", { class: "soft" }, "Gets your files back on a new computer. Keep it somewhere safe.")), copy(core.code, "small")),
+    h("div", { class: "lines" }, h("label", { class: "line" }, h("span", null, "Do that by itself"), h("input", { type: "checkbox", role: "switch", class: "switch", checked: core.old().auto, onchange: (e) => core.setOld({ auto: e.target.checked }) })), toggle("alerts", "Tell me when a friend's PC turns off"), !core.real && [toggle("startup", "Open when this computer starts"), ON_MAC && toggle("icloud", "Keep a locked copy in iCloud", "Only your files. Uses your iCloud space.")], // these don't do anything with real friends yet
+      !core.real && core.code && h("div", { class: "line" }, h("div", null, h("p", null, "Recovery code"), h("p", { class: "soft" }, "Gets your files back on a new computer. Keep it somewhere safe.")), copy(core.code, "small")),
       core.practice && h("div", { class: "line" }, h("span", null, "Practice files"), btn("Start over", () => { close(); toast("Making new practice files"); core.restart(); }, "small"))),
     acts(btn("Done", close, "dark")));
 }
@@ -274,6 +282,8 @@ function toast(text, undo) {
   clearTimeout(fade);
   fade = setTimeout(() => bubble.classList.remove("up"), undo ? 8000 : 3500);
 }
+core.on("friend", (f) => toast(`${f.name} is connected`));
+if (core.real) core.on("gift", (f) => toast(`${f.name} gave you ${gb(f.size)}`));
 core.on("off", (f) => { if (saved.alerts) toast(`${f.name}'s PC shut off`); });
 core.on("on", (f) => { if (saved.alerts) toast(`${f.name}'s PC is back on`); });
 $("alerts").addEventListener("beforetoggle", (e) => {

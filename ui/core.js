@@ -10,6 +10,7 @@
 //   core.old()       { files: [{ name, path, kind, size, last, leave }], size, days, auto }   not touched in a while
 //   core.line()      [{ name, size }]  waiting to be sent
 //   core.request()   null or { code, size, disk }     core.codes()  [{ code, size, left }]     core.alerts()
+//   core.real        true with real friends over the internet. Then the buttons answer later, so wait for them.
 //   core.on(what, fn)  hears what happens. "change" fires after everything, so redraw the words there.
 const core = (() => {
   "use strict";
@@ -28,9 +29,9 @@ const core = (() => {
   const file = (name) => data.files.find((f) => f.name === name);
   const usedOn = (f) => sum(data.files.filter((one) => one.with.includes(f.id)), (one) => one.size);
   function newCode() {
-    const letters = "ABCDEFGHJKLMNPQRTUVWXYZ2346789", pick = crypto.getRandomValues(new Uint8Array(8));
+    const letters = "ABCDEFGHJKLMNPQRTUVWXYZ2346789", pick = crypto.getRandomValues(new Uint8Array(12));
     const text = [...pick].map((n) => letters[n % letters.length]).join("");
-    return `${text.slice(0, 4)}-${text.slice(4)}`;
+    return text.match(/.{4}/g).join("-");
   }
 
   /* ---- what things look like right now */
@@ -140,8 +141,8 @@ const core = (() => {
   function giveCode(size) { const c = { code: newCode(), size: Math.min(size, giving().spare), left: "24 hours left" }; if (c.size < 10) return { no: "You don't have any space to spare" }; data.codes.push(c); tell("code", { ...c }); return { ...c }; }
   function cancelCode(code) { const c = data.codes.find((one) => one.code === code); data.codes = data.codes.filter((one) => one !== c); tell("code-cancel", { ...c }); return () => { data.codes.push(c); tell("code", { ...c }); }; } // returns an undo
   function redeem(typed) {
-    const text = typed.toUpperCase().replace(/[^A-Z0-9]/g, ""), code = `${text.slice(0, 4)}-${text.slice(4)}`, found = SAMPLE_CODES[code];
-    if (text.length !== 8) return { no: "Codes have 8 letters and numbers. Check that you have all of it." };
+    const text = typed.toUpperCase().replace(/[^A-Z0-9]/g, ""), code = text.match(/.{1,4}/g)?.join("-"), found = SAMPLE_CODES[code];
+    if (text.length !== 12) return { no: "Codes have 12 letters and numbers. Check that you have all of it." };
     if (!found) return { no: "That code doesn't work. Check it with your friend." };
     if (used.has(code)) return { no: "That code was already used. Each one works once." };
     const f = friend(found.friend);
@@ -165,9 +166,11 @@ const core = (() => {
   /* ---- when the engine is running, it does the real work */
 
   const please = (what, about) => fetch("/api/do", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ what, ...about }) }).then((r) => r.json(), () => ({ no: "Storage Share isn't running" }));
+  const pulling = new Set(); // friends whose juice you're moving right now, so an update doesn't yank it back
   function take(state) {
     if (state.disk0) { data.disks = [{ name: "Practice drive", size: state.disk0.size, own: state.disk0.size - state.disk0.left }, ...data.disks.slice(1)]; data.device = state.device; }
     if (state.on) for (const f of data.friends) f.on = state.on[f.id] ?? f.on;
+    if (state.friends) { const pulled = new Map([...pulling].map((id) => [id, friend(id)?.gets])); for (const key of ["device", "me", "groups", "friends", "disks", "disk", "codes", "request"]) data[key] = state[key]; for (const [id, gets] of pulled) if (friend(id)) friend(id).gets = gets; }
     for (const key of ["files", "line", "old", "alerts", "sending"]) if (key in state) data[key] = state[key];
   }
   if (LIVE) {
@@ -181,9 +184,19 @@ const core = (() => {
     moveOut: (paths, auto) => please("move", { paths, auto, leave: data.old.files.map((f) => f.path).filter((p) => !paths.includes(p)) }), setOld: (how) => please("old", how), readAlerts() { readAlerts(); please("read"); }, showDrive: () => please("drive"), restart: () => please("restart"),
   };
 
+  // The real app, with real friends over the internet. Practice keeps the made-up friends.
+  let settle = 0;
+  const far = LIVE?.friends && {
+    real: true, test: LIVE.test, me: () => data.me,
+    give(id, wanted) { const r = give(id, wanted); pulling.add(id); clearTimeout(settle); settle = setTimeout(() => { const all = [...pulling]; Promise.all(all.map((one) => please("give", { id: one, size: friend(one)?.gets ?? 0 }))).then(() => { for (const one of all) pulling.delete(one); }); }, 300); return r; },
+    takeBack: (id) => please("back", { id }), ask: (size) => please("code", { kind: "ask", size }), giveCode: (size) => please("code", { kind: "give", size }),
+    cancelRequest: () => please("uncode", { code: data.request?.code }), cancelCode(code) { please("uncode", { code }); return () => please("recode", { code }); }, redeem: (code) => please("redeem", { code }),
+    createGroup: (name, color) => please("group", { name, color }), recolor: (id, color) => please("recolor", { id, color }), into: (id, group) => please("into", { id, group }), rename: (name) => please("rename", { name }), shareFrom: (which) => please("disk", { which }),
+  };
+
   return { computer, groups, friends, friend: (id) => friends().find((f) => f.id === id), drive, files, sending, giving,
     request: () => data.request && { ...data.request }, codes: () => data.codes.map((c) => ({ ...c })), alerts: () => data.alerts.map((a) => ({ ...a })),
     old, line: () => data.line.map((job) => ({ ...job })), moveOut, setOld, addFile, UNIT,
-    on, send, pause, turn, give, takeBack, ask, cancelRequest, giveCode, cancelCode, redeem, keep, open, deleteOriginal, createGroup, recolor, shareFrom, readAlerts, newCode, gb, names, COLORS, STEP, MOST, ...real };
+    on, send, pause, turn, give, takeBack, ask, cancelRequest, giveCode, cancelCode, redeem, keep, open, deleteOriginal, createGroup, recolor, shareFrom, readAlerts, newCode, gb, names, COLORS, STEP, MOST, ...real, ...far };
 })();
 window.core = core; // so tests can reach it

@@ -65,9 +65,15 @@ export class Vault extends EventEmitter {
     const at = Date.now(), text = JSON.stringify(this.files);
     return (this.writing = this.writing.catch(() => {}).then(async () => {
       await put(join(this.home, "files.json"), text);
-      const sealed = lock(this.key, JSON.stringify({ at, files: JSON.parse(text) }), randomBytes(12), "list");
-      await Promise.all([...this.friends.values()].map((f) => f.put(nameOf(this.key, "list"), sealed).catch(() => {})));
+      this.newest = lock(this.key, JSON.stringify({ at, files: JSON.parse(text) }), randomBytes(12), "list");
+      await Promise.race([Promise.all([...this.friends.values()].map((f) => this.mail(f))), nap(3000)]); // someone who just lost power shouldn't hold everything up
     }));
+  }
+  // Gets the newest list to one friend, never two at a time, so an old one can't land last.
+  mail(f) {
+    const going = (this.mailing ??= new Map());
+    if (!going.has(f.id)) going.set(f.id, (async () => { for (let sent = null; sent !== this.newest;) { sent = this.newest; await f.put(nameOf(this.key, "list"), sent).catch(() => {}); } })().finally(() => going.delete(f.id)));
+    return going.get(f.id);
   }
 
   // Clears out half a copy left behind when the app got closed in the middle of one.
@@ -162,6 +168,8 @@ export class Vault extends EventEmitter {
   async letGo(name) {
     const file = this.find(name);
     if (!file?.here) return { no: "It's not on this computer" };
+    const pretend = !this.pretend && file.with.map((id) => this.friends.get(id)).find((f) => f?.pretend);
+    if (pretend) return { no: `${pretend.name} is only a test PC, so the original stays` }; // a test PC is a folder on this same computer
     try { await this.checkCopies(file); } catch (fail) { return { no: `${fail.message}, so the original stays` }; }
     for (let tries = 5; ; tries--) { // the computer itself opens files for a moment, to index them or draw their icon
       const now = await lstat(file.path).catch(() => null);
@@ -201,6 +209,39 @@ export class Vault extends EventEmitter {
     return { ok: true };
   }
 
+  /* ---- when a friend wants their space back */
+
+  // Moves your copies from one friend to another. A file only leaves the old friend after the new one has read it back. → how many couldn't move yet
+  async leave(id) {
+    if (this.leaving?.has(id)) return 0;
+    (this.leaving ??= new Set()).add(id);
+    let stuck = 0;
+    try {
+      const from = this.friends.get(id);
+      for (const file of this.files.filter((f) => f.with.includes(id))) {
+        const key = keyFor(this.key, file.id), others = file.with.filter((x) => x !== id);
+        const rooms = await Promise.all([...this.friends.values()].filter((f) => !file.with.includes(f.id)).map(async (f) => ({ f, free: await f.room().then((r) => r.limit - r.used, () => -1) })));
+        const to = rooms.filter((r) => r.free > file.size * 1.001 + 1e6).sort((a, b) => b.free - a.free)[0]?.f;
+        if (!to) { stuck++; continue; }
+        try {
+          for (let i = 0; i < file.sums.length; i++) {
+            let sealed = null;
+            for (const who of [...others, id]) { const got = await this.friends.get(who)?.get(nameOf(key, i)).catch(() => null); if (got && hash(got) === file.sums[i]) { sealed = got; break; } }
+            if (!sealed) throw new Error("Nobody with a good copy is on");
+            await to.put(nameOf(key, i), sealed);
+            if ((await to.check(nameOf(key, i))) !== file.sums[i]) throw new Error("The new copy doesn't match");
+          }
+        } catch { stuck++; for (let i = 0; i < file.sums.length; i++) await to.drop(nameOf(key, i)).catch(() => {}); continue; }
+        file.with = [...others, to.id];
+        await this.write();
+        for (let i = 0; i < file.sums.length; i++) await from.drop(nameOf(key, i)).catch(() => {});
+        this.emit("change");
+      }
+      if (!stuck && !this.files.some((f) => f.with.includes(id))) await from.drop(nameOf(this.key, "list")).catch(() => {});
+    } finally { this.leaving.delete(id); }
+    return stuck;
+  }
+
   /* ---- reading, one piece at a time, from whichever friend is on */
 
   async *read(file, from = 0, to = file.size - 1) {
@@ -212,7 +253,13 @@ export class Vault extends EventEmitter {
   }
   async getPiece(file, key, i) {
     const who = file.with.map((id) => this.friends.get(id)).filter(Boolean).sort((a, b) => b.on - a.on);
-    for (const friend of who) { try { return unlock(key, await friend.get(nameOf(key, i)), `${file.id} ${i} ${file.sums.length}`); } catch {} } // off, or damaged: try the other copy
+    const from = async (friend) => unlock(key, await friend.get(nameOf(key, i)), `${file.id} ${i} ${file.sums.length}`), asked = [];
+    for (const friend of who) { // off, damaged, or not answering for a few seconds: try the other copy too, and take whichever comes first
+      asked.push(from(friend));
+      const plain = await Promise.race([Promise.any(asked).catch(() => null), nap(4000)]);
+      if (plain) return plain;
+    }
+    try { return await Promise.any(asked); } catch {}
     throw new Error(`Can't open it until ${who.map((f) => f.name).join(" or ")} is back on`);
   }
 }

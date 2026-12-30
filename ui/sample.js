@@ -36,7 +36,7 @@ const SAMPLE = {
     { name: ON_MAC ? "USB drive" : "D: drive", size: 1000, own: 640, unplugs: ON_MAC },
   ],
   disk: 1, // the drive your friends' files go on
-  codes: [{ code: "H4TW-9KXD", size: 20, left: "23 hours left" }], // space you're giving that nobody has taken yet
+  codes: [{ code: "H4TW-9KXD-R7LC", size: 20, left: "23 hours left" }], // space you're giving that nobody has taken yet
   request: null, // the code you made to ask for space
   alerts: [
     { text: "Leo's PC shut off", more: "You can still open everything. Sam and Maya have the other copies.", time: "4:12 PM", isNew: true },
@@ -47,6 +47,6 @@ const SAMPLE = {
 
 // The two codes that work in this preview: Sam giving you space, and Maya asking for some of yours.
 const SAMPLE_CODES = {
-  "K7QM-4RZP": { friend: "sam", gives: 50 },
-  "N3WT-6HBE": { friend: "maya", asks: 40 },
+  "K7QM-4RZP-9XDA": { friend: "sam", gives: 50 },
+  "N3WT-6HBE-2JVF": { friend: "maya", asks: 40 },
 };

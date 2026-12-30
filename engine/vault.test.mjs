@@ -96,6 +96,22 @@ test("remembers everything after a restart, and a new computer gets it back with
   await assert.rejects(Vault.restore({ home: join(w.top, "x"), friends: w.friends, code: randomBytes(32).toString("hex") }), /No friend/); await assert.rejects(Vault.restore({ home: join(w.top, "x"), friends: w.friends, code: "abc" }), /complete/);
   await w.end();
 });
+test("a copy on a test PC never counts for deleting an original", async () => {
+  const w = await world(), { at } = await w.file("a.zip"); w.vault.friends.get("maya").pretend = true; await w.vault.add([at], { out: true });
+  assert.ok(existsSync(at)); assert.match(w.kept[0].why, /maya is only a test PC/); await w.end();
+});
+test("a friend who stops answering doesn't hold everything up", async () => {
+  const w = await world({ limits: [50 * MB, 50 * MB] }), { at, data } = await w.file("a.zip"); await w.vault.add([at], { out: true }); const f = w.vault.find("a.zip"), [one] = f.with.map((id) => w.vault.friends.get(id));
+  const real = one.send; one.send = () => new Promise(() => {}); // like a PC that lost power: no answer at all
+  let t = Date.now(); assert.ok((await all(w.vault, f, 0, 100)).equals(data.subarray(0, 101))); assert.ok(Date.now() - t < 5000);
+  t = Date.now(); await w.vault.write(); assert.ok(Date.now() - t < 4000); one.send = real; await w.end();
+});
+test("moves files to someone else when a friend wants their space back", async () => {
+  const w = await world({ limits: [50 * MB, 50 * MB, 40 * MB] }), { at, data } = await w.file("a.zip", 300000); await w.vault.add([at], { out: true }); const f = w.vault.find("a.zip"); assert.deepEqual(f.with, ["sam", "maya"]);
+  const leo = w.vault.friends.get("leo"); w.vault.friends.delete("leo"); assert.equal(await w.vault.leave("sam"), 1); assert.deepEqual(f.with, ["sam", "maya"]); // nowhere to go, so nothing moves
+  w.vault.friends.set("leo", leo); await w.pcs[1].off(); assert.equal(await w.vault.leave("sam"), 0); assert.deepEqual(f.with, ["maya", "leo"]); assert.equal((await pieces(w.pcs[0])).length, 0);
+  assert.ok((await all(w.vault, f)).equals(data)); await w.end();
+});
 test("clears out half a copy after the app was closed in the middle", async () => {
   const w = await world({ speed: 2 * MB }), { at } = await w.file("a.zip", 600000); w.vault.add([at], { out: true }).catch(() => {});
   await nap(150); w.vault.paused = true; await nap(100); const left = async () => (await Promise.all(w.pcs.map(pieces))).flat().length; assert.ok((await left()) > 0); // stuck here, like a closed app
@@ -110,7 +126,7 @@ test("strangers can't get into a friend's folder", async () => {
 });
 test("shows up as a real drive, in the folders they came from", { skip: process.platform !== "darwin" }, async () => {
   const w = await world(), one = await w.file("Movies/Été & <lake>.mov", 300000), two = await w.file("50% off #1.pdf"); await w.vault.add([one.at, two.at], { out: true });
-  const drive = await serveDrive({ vault: w.vault, root: w.mine }), at = join(w.top, "drive"); assert.equal((await mount(drive.url, at)).at, at);
+  const drive = await serveDrive({ vault: w.vault, root: w.mine }), at = join(w.top, "drive"); assert.equal((await mount(drive, at)).at, at);
   const sh = (command, ...args) => new Promise((done) => execFile(command, args, { encoding: "buffer", maxBuffer: 1e8, timeout: 15000 }, (fail, out, err) => done({ fail: fail && err.toString(), out }))); // from outside, the way Finder would: this process can't wait on its own drive
   try {
     assert.deepEqual((await sh("ls", at)).out.toString().trim().split("\n"), ["50% off #1.pdf", "Movies"]); assert.equal((await sh("ls", join(at, "Movies"))).out.toString().trim().normalize("NFC"), "Été & <lake>.mov");

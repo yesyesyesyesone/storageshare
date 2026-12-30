@@ -1,11 +1,12 @@
 // The Storage Share drive in Finder and File Explorer. Your files show up in the folders they came from,
 // and opening one gets it from a friend and unlocks it on the way. You can only read from it, so nothing in it can get messed up.
-// It speaks WebDAV, which macOS and Windows can both show as a drive on their own.
+// On a Mac it speaks WebDAV, which macOS can show as a drive on its own. Windows gets them through windows.mjs.
 import http from "node:http";
 import { randomBytes } from "node:crypto";
 import { mkdir, realpath } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { execFile } from "node:child_process";
+import { mountWindows } from "./windows.mjs";
 
 export const TITLE = "Storage Share";
 const run = (command, args) => new Promise((done) => execFile(command, args, { timeout: 20000 }, (fail, out, more) => done({ ok: !fail, text: `${out}${more}`.trim() })));
@@ -13,11 +14,13 @@ const xml = (text) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const TYPES = { mov: "video/quicktime", mp4: "video/mp4", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", pdf: "application/pdf", wav: "audio/wav", mp3: "audio/mpeg", zip: "application/zip" };
 
 // Every folder and file in the drive, by path. "root" is the folder on this computer that the top of the drive stands for.
-export function tree(files, root) {
+// Files you dropped on the page are in "inbox".
+export function tree(files, root, inbox) {
   const all = new Map([["", { kids: new Set(), time: 0 }]]);
   for (const file of files) {
     let path = relative(root, file.path).split(sep).join("/");
     if (path.startsWith("..") || /^[A-Za-z]:/.test(path) || path.startsWith("/")) path = `Other/${basename(file.path)}`;
+    if (inbox && dirname(file.path) === inbox) path = `Dropped in/${basename(file.path)}`;
     path = path.normalize("NFC");
     for (let n = 2, first = path; all.has(path); n++) path = first.replace(/(\.[^./]*)?$/, ` (${n})$1`);
     const parts = path.split("/");
@@ -31,10 +34,11 @@ export function tree(files, root) {
   return all;
 }
 
-export async function serveDrive({ vault, root, port = 0 }) {
+export async function serveDrive({ vault, root, inbox, port = 0 }) {
   const secret = randomBytes(16).toString("hex"), start = `/${secret}/${encodeURIComponent(TITLE)}`; // so other programs and web pages can't guess the address
-  let all = tree(vault.files, root);
-  vault.on("change", () => { all = tree(vault.files, root); });
+  let all = tree(vault.files, root, inbox);
+  const watching = new Set();
+  vault.on("change", () => { all = tree(vault.files, root, inbox); for (const fn of watching) fn(); });
   const row = (path, one) => `<D:response><D:href>${xml(`${start}/${path.split("/").map(encodeURIComponent).join("/")}${one.kids && path ? "/" : ""}`)}</D:href><D:propstat><D:prop><D:displayname>${xml(path.split("/").pop() || TITLE)}</D:displayname><D:resourcetype>${one.kids ? "<D:collection/>" : ""}</D:resourcetype>${one.file ? `<D:getcontentlength>${one.file.size}</D:getcontentlength><D:getetag>"${one.file.id}"</D:getetag>` : ""}<D:getlastmodified>${new Date(one.time || Date.now()).toUTCString()}</D:getlastmodified><D:creationdate>${new Date(one.time || Date.now()).toISOString()}</D:creationdate></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`;
 
   async function answer(q, r) {
@@ -44,9 +48,10 @@ export async function serveDrive({ vault, root, port = 0 }) {
     if (q.method === "OPTIONS") { r.writeHead(200, { DAV: "1", "MS-Author-Via": "DAV", Allow: "OPTIONS, GET, HEAD, PROPFIND" }); return r.end(); }
     let path;
     try { path = decodeURIComponent(q.url.split("?")[0]).normalize("NFC").slice(secret.length + 2); } catch { return no(400); }
-    if (path !== TITLE && !path.startsWith(`${TITLE}/`)) return no(404);
+    const known = path.startsWith("by/") && vault.files.find((f) => f.id === path.slice(3)); // how Windows asks for one
+    if (!known && path !== TITLE && !path.startsWith(`${TITLE}/`)) return no(404);
     path = path.slice(TITLE.length + 1).replace(/\/$/, "");
-    const one = path === ".metadata_never_index" ? { file: { size: 0, id: "none" }, time: 1 } : all.get(path); // tells Spotlight not to pull every file back to index it
+    const one = known ? { file: known, time: known.time } : path === ".metadata_never_index" ? { file: { size: 0, id: "none" }, time: 1 } : all.get(path); // tells Spotlight not to pull every file back to index it
     if (!one) return no(404);
     if (q.method === "PROPFIND") {
       r.writeHead(207, { "Content-Type": "application/xml; charset=utf-8" });
@@ -69,7 +74,7 @@ export async function serveDrive({ vault, root, port = 0 }) {
   }
   const server = http.createServer((q, r) => answer(q, r).catch(() => { if (r.headersSent) r.destroy(); else { r.writeHead(500); r.end(); } }));
   await new Promise((done, fail) => server.once("error", fail).listen(port, "127.0.0.1", done));
-  return { url: `http://127.0.0.1:${server.address().port}${start}/`, stop: () => new Promise((done) => { server.close(done); server.closeAllConnections(); }) };
+  return { url: `http://127.0.0.1:${server.address().port}${start}/`, byId: `http://127.0.0.1:${server.address().port}/${secret}/by/`, list: () => all, onChange(fn) { watching.add(fn); return () => watching.delete(fn); }, stop: () => new Promise((done) => { server.close(done); server.closeAllConnections(); }) };
 }
 
 // Waits until there's room to send more, or nobody's listening anymore.
@@ -77,25 +82,21 @@ const room = (r) => new Promise((go) => { const on = () => { r.off("drain", on);
 
 /* ---- putting it in Finder or File Explorer */
 
-export async function mount(url, at) {
+// home: where the app keeps its own things. → { at, stop } or { no }
+export async function mount(drive, at, home) {
   if (process.platform === "darwin") {
     await unmount(at); // left over from last time
     await mkdir(at, { recursive: true });
-    const { ok, text } = await run("/sbin/mount_webdav", ["-S", "-v", TITLE, url, at]);
-    return ok ? { at } : { no: text || "macOS couldn't show the drive" };
+    const { ok, text } = await run("/sbin/mount_webdav", ["-S", "-v", TITLE, drive.url, at]);
+    return ok ? { at, stop: () => unmount(at) } : { no: text || "macOS couldn't show the drive" };
   }
-  if (process.platform === "win32") { // not tried on a real Windows PC yet
-    const { ok, text } = await run("net", ["use", "*", url.replace("127.0.0.1", "localhost").replace(/\/$/, ""), "/persistent:no"]), letter = /\b([A-Z]:)/.exec(text)?.[1];
-    return ok && letter ? { at: `${letter}\\` } : { no: text };
-  }
+  if (process.platform === "win32") return mountWindows(drive, at, home);
   return { no: "Only Mac and Windows can show the drive" };
 }
-export async function unmount(at) {
-  if (process.platform === "darwin") {
-    const real = join(await realpath(dirname(at)).catch(() => dirname(at)), basename(at)); // the list shows /private/var where we'd say /var
-    if ((await run("/sbin/mount", [])).text.includes(` on ${real} (`)) await run("/sbin/umount", ["-f", real]);
-  }
-  else if (process.platform === "win32" && /^[A-Z]:/.test(at)) await run("net", ["use", at.slice(0, 2), "/delete", "/y"]);
+export async function unmount(at) { // for a Mac. On Windows the folder stops by itself.
+  if (process.platform !== "darwin") return;
+  const real = join(await realpath(dirname(at)).catch(() => dirname(at)), basename(at)); // the list shows /private/var where we'd say /var
+  if ((await run("/sbin/mount", [])).text.includes(` on ${real} (`)) await run("/sbin/umount", ["-f", real]);
 }
 export const show = (path) => process.env.QUIET ? console.log(`would open ${path}`) : run(process.platform === "darwin" ? "/usr/bin/open" : "explorer", [path]);
 

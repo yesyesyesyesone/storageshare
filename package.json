@@ -1,0 +1,17 @@
+{
+  "name": "storage-share",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node engine/start.mjs --open",
+    "practice": "node engine/practice.mjs",
+    "test": "node --test --test-force-exit --test-timeout=30000 engine/*.test.mjs"
+  },
+  "dependencies": {
+    "@number0/iroh": "2.0.0"
+  }
+}

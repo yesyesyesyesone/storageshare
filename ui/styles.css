@@ -66,7 +66,7 @@ main > section { display: flex; flex-direction: column; min-width: 0; min-height
 .poured .foam { opacity: 1; } /* once the glasses have filled up */
 .drive .num { font-size: clamp(24px, 21cqi, 58px); }
 .drive.big .num { font-size: clamp(44px, 27cqi, 104px); }
-.drive.big .num.code { font-size: clamp(26px, 12.6cqi, 52px); }
+.drive.big .num.code { font-size: clamp(15px, 7.6cqi, 34px); white-space: nowrap; }
 .drive .say p + p { margin-top: 8px; font-weight: 600; }
 .drive.big .say p + p { font-size: 17px; }
 .drive .btn { pointer-events: auto; }
@@ -144,7 +144,7 @@ main > section { display: flex; flex-direction: column; min-width: 0; min-height
 .pick .glass { min-height: 300px; }
 .pick > div:last-child { display: flex; flex-direction: column; }
 .pick .num { margin: auto 0; padding: 20px 0; font-size: 74px; }
-.pick .num.code { font-size: 36px; user-select: text; -webkit-user-select: text; }
+.pick .num.code { font-size: 25px; white-space: nowrap; user-select: text; -webkit-user-select: text; }
 .pick .float .num { display: none; }
 .pick .slice { width: 58px; margin-top: -31px; }
 .pick .acts { margin-top: 0; }
@@ -192,6 +192,6 @@ main > section { display: flex; flex-direction: column; min-width: 0; min-height
   main { grid-template: 360px 340px 340px 340px / minmax(0, 1fr); }
   .head { gap: 8px; }
   .pick { grid-template-columns: 104px minmax(0, 1fr); gap: 22px; }
-  .pick .num { font-size: 46px; } .pick .num.code { font-size: 24px; }
+  .pick .num { font-size: 46px; } .pick .num.code { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after, ::backdrop { animation: none !important; transition: none !important; } }

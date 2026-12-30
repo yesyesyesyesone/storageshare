@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startApp } from "./app.mjs";
 import { DAY } from "./check.mjs";
-import { mount, serveDrive, unmount } from "./drive.mjs";
+import { mount, serveDrive } from "./drive.mjs";
 import { Friend } from "./friend.mjs";
 import { Vault } from "./vault.mjs";
 
@@ -94,15 +94,15 @@ async function build({ fresh = false } = {}) {
   }
   for (const [id, , , on] of PEOPLE) if (on) await turnOn(friends.find((f) => f.id === id), limits[id], SPEED);
   await vault.tidy(); // now that they're on, clear out anything a force quit left with them
-  const at = join(TOP, "Storage Share"), drive = await serveDrive({ vault, root: MINE }), shown = process.env.NO_DRIVE ? { no: "off" } : await mount(drive.url, at);
+  const at = join(TOP, "Storage Share"), drive = await serveDrive({ vault, root: MINE }), shown = process.env.NO_DRIVE ? { no: "off" } : await mount(drive, at, join(TOP, "drive helper"));
   if (shown.no) console.log(`No drive in Finder: ${shown.no}`);
-  const guard = shown.at ? fork(join(HERE, "drive.mjs"), ["guard", at]) : null;
+  const guard = shown.at && process.platform === "darwin" ? fork(join(HERE, "drive.mjs"), ["guard", at]) : null;
   return {
     vault, friends, roots: [MINE], root: MINE, drive: shown.at, size: SIZE, min: 2 * MB, unit: { name: "MB", bytes: MB }, look: { device: "Practice Mac", practice: true }, settings: saved.settings, saveSettings: save,
     dates: async (files) => new Map(files.map((f) => [f.path, Math.max(f.info.mtimeMs, f.info.birthtimeMs)])), // Spotlight knows these were really made today
     left: async () => SIZE - saved.base - (await total(MINE)),
     turn: (id, on) => { const f = friends.find((x) => x.id === id); return on ? turnOn(f, limits[id], SPEED) : turnOff(f); },
-    async stop() { await unmount(at); if (guard) { guard.removeAllListeners(); guard.disconnect(); } await drive.stop(); for (const f of friends) await turnOff(f); },
+    async stop() { await shown.stop?.(); if (guard) { guard.removeAllListeners(); guard.disconnect(); } await drive.stop(); for (const f of friends) await turnOff(f); },
   };
 }
 

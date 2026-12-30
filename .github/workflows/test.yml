@@ -1,0 +1,29 @@
+name: Test
+on: { push: { paths-ignore: ["**.md"] } }
+permissions: { contents: read }
+jobs:
+  test:
+    strategy: { fail-fast: false, matrix: { os: [windows-latest, macos-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26 }
+      - run: npm ci --ignore-scripts
+      - run: node --test --test-force-exit engine/windows.test.mjs
+        if: ${{ !cancelled() }}
+      - run: node --test --test-force-exit engine/vault.test.mjs engine/check.test.mjs
+        if: ${{ !cancelled() }}
+      - run: node --test --test-force-exit engine/link.test.mjs
+        if: ${{ !cancelled() }}
+  mac-and-windows:
+    strategy: { fail-fast: false, matrix: { include: [{ os: macos-latest, what: host }, { os: windows-latest, what: join }] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26 }
+      - run: npm ci --ignore-scripts
+      - run: node .github/meet.mjs ${{ matrix.what }} ${{ github.run_id }}
