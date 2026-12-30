@@ -1,8 +1,9 @@
 // Draws the four parts and the pop-ups. The rules live in core.js, the juice in juice.js.
 "use strict";
-const { gb, names, STEP, MOST, COLORS } = core;
+const { gb, names, STEP, MOST, COLORS, UNIT } = core;
 const $ = (id) => document.getElementById(id);
 const bubble = $("toast");
+const EXPLORER = ON_MAC ? "Finder" : "File Explorer";
 const ICONS = { // Lucide, ISC license
   bell: "M10.27 21a2 2 0 0 0 3.46 0M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33",
   settings: "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
@@ -49,9 +50,13 @@ function pullable(id, { size, tall, label, locked, to }) {
   return h("div", { class: "glass" }, canvas, range, float);
 }
 
-let line_up = []; // files waiting for the one that's sending
+/* ---- top left: this computer. The foam on top is what you haven't touched in a while. */
 
-/* ---- top left: this computer */
+function foamy(canvas, id, d) {
+  const part = d.old / d.size;
+  glasses.get(id).froths(part);
+  return [canvas, part > 0.07 && h("p", { class: "foam", style: `--from: ${1 - (d.size - d.left) / d.size}; --deep: ${part}` }, "Not touched in a while")];
+}
 
 function computer() {
   const { name, disks } = core.computer(), asked = core.request();
@@ -59,10 +64,10 @@ function computer() {
   return [
     h("div", { class: "head" }, h("h2", null, name), h("button", { type: "button", class: "btn icon", "data-key": "settings", "aria-label": "Settings", title: "Settings", onclick: settings }, icon("settings"))),
     h("div", { class: "row" }, disks.map((d, i) => h("div", { class: `glass drive ${i === main ? "big" : ""}`, "data-color": d.full ? "full" : "you" },
-      glass(`drive ${d.name}`, 1 - d.left / d.size),
+      foamy(glass(`drive ${d.name}`, 1 - d.left / d.size), `drive ${d.name}`, d),
       h("div", { class: "say" }, asked?.disk === i
         ? [h("p", { class: "num code" }, asked.code), h("p", null, `Send this to a friend to get ${gb(asked.size)}`), h("div", { class: "acts" }, copy(asked.code, "dark"), btn("Cancel", () => core.cancelRequest()))]
-        : [big(d.left), h("p", null, `left on ${d.name}`), d.full && btn("Request storage", request, "dark")])))),
+        : [big(d.left), h("p", null, `left on ${d.name}`), (d.full || d.old > 0) && h("div", { class: "acts" }, d.old > 0 && btn(`Free up ${gb(d.old)}`, freeUp, "dark", { "data-key": "free up" }), d.full && btn("Request storage", request, d.old > 0 ? "" : "dark"))])))),
   ];
 }
 
@@ -74,7 +79,7 @@ function onFriend(f) {
   if (!s) return f.used;
   return f.used + (s.to === f.id ? s.sent : s.copy === 2 && s.both[0] === f.id ? s.size : 0);
 }
-const usage = (f) => (f.on ? [h("i", { class: "amount" }, String(Math.round(onFriend(f)))), ` of ${Math.round(f.gives)}`, h("i", { class: "unit" }, " GB")] : "PC is off");
+const usage = (f) => (f.on ? [h("i", { class: "amount" }, String(Math.round(onFriend(f)))), ` of ${Math.round(f.gives)}`, h("i", { class: "unit" }, ` ${UNIT}`)] : "PC is off");
 function friends() {
   const groups = core.groups(), s = core.sending(), fresh = core.alerts().filter((a) => a.isNew).length;
   return [
@@ -100,29 +105,26 @@ const holders = (f) => f.with.map((id) => core.friend(id).name).join(", ");
 function files() {
   const s = core.sending(), list = core.files().reverse(), { free } = core.drive();
   return [
-    h("div", { class: "head" }, h("h2", null, "Your files"), btn("Add a file", () => chooser.click(), "dark")),
+    h("div", { class: "head" }, h("h2", null, "Your files"), h("div", null, core.hasDrive && btn(`Open in ${EXPLORER}`, async () => say(await core.showDrive())), btn("Add a file", () => chooser.click(), "dark"))),
     core.friends().length > 0 && h("p", { class: "note" }, `Room for ${gb(Math.max(0, free))} more. Every file is saved twice.`),
     s || list.length ? h("ul", { class: "list" },
       s && h("li", { "data-color": core.friend(s.to).color, id: "sending", style: `--part: ${whole(s)}` }, h("span", { class: "name" }, s.name), h("span", { class: "soft" }, s.waiting ? `Waiting for ${core.friend(s.to).name}` : `Pouring into ${core.friend(s.to).name}`), btn(s.paused ? "Resume" : "Pause", core.pause, "small", { "data-key": "pause" }), h("span", { class: "size soft" }, gb(s.size))),
-      line_up.map((f) => h("li", null, h("span", { class: "name" }, f.name), h("span", { class: "soft" }, "Next"), h("span", { class: "size soft" }, gb(f.size)))),
+      core.line().map((f) => h("li", null, h("span", { class: "name" }, f.name), h("span", { class: "soft" }, "Next"), h("span", { class: "size soft" }, gb(f.size)))),
       list.map((f) => h("li", null, h("button", { type: "button", class: "name", "data-key": `file ${f.name}`, onclick: () => aboutFile(f.name) }, f.name),
         f.original ? btn("Delete original", () => dropOriginal(f), "small", { "data-key": `original ${f.name}` }) : h("span", { class: "soft" }, holders(f)),
         h("span", { class: "size soft" }, gb(f.size)))),
     ) : h("p", { class: "none" }, "Drop a file here. It gets locked and saved on two friends' PCs."),
   ];
 }
-function dropOriginal(f) { core.deleteOriginal(f.name); toast(`${gb(f.size)} freed up on this computer`); }
+async function dropOriginal(f) { if (say(await core.deleteOriginal(f.name))) toast(`${gb(f.size)} freed up on this computer`); }
 
 const chooser = h("input", { type: "file", multiple: true, onchange: (e) => { add(e.target.files); e.target.value = ""; } });
-function add(list) {
-  for (const f of list) line_up.push({ name: f.name, size: f.size / 1e9 }); // only the name and size are looked at
-  sendNext();
-}
-function sendNext() {
-  while (!core.sending() && line_up.length) { const f = line_up.shift(); say(core.send(f.name, f.size)); }
-  draw();
-}
-core.on("sent", (f) => { toast(`${f.name} is saved with 2 friends`); sendNext(); });
+async function add(list) { for (const f of list) say(await core.addFile(f)); }
+let freed = 0, adding;
+core.on("sent", (f) => { if (!f.out) toast(`${f.name} is saved with 2 friends`); });
+core.on("gone", (f) => { freed += f.size; }); // says it once, when they're all out
+core.on("change", () => { clearTimeout(adding); if (freed) adding = setTimeout(() => { if (core.sending() || core.line().length) return; toast(`${gb(freed)} freed up. You can still open all of it.`); freed = 0; }, 400); });
+core.on("kept", (f) => toast(`${f.name} stays here. ${f.why}.`));
 
 /* ---- bottom right: space you give. Pull a friend's juice up and it comes out of your own glass. */
 
@@ -142,7 +144,7 @@ function giving() {
           glasses.get("left").fill(spare / tall);
           return size;
         } }),
-        h("b", null, f.name), h("span", { class: "soft" }, f.leaving ? "Moving out" : ["using ", String(Math.round(f.using)), h("i", { class: "unit" }, " GB")]))),
+        h("b", null, f.name), h("span", { class: "soft" }, f.leaving ? "Moving out" : ["using ", String(Math.round(f.using)), h("i", { class: "unit" }, ` ${UNIT}`)]))),
       h("div", { class: "give yours", "data-color": "you" }, h("div", { class: "glass" }, glass("left", from.spare / tall, float), float), h("b", null, "You"), h("span", { class: "soft" }, "to give"))),
   ];
 }
@@ -190,6 +192,26 @@ function share() {
   if (spare < 10) return toast(`${name} doesn't have any space to spare`);
   pickSize({ title: "How much do you want to give?", note: `You have ${gb(spare)} to spare on ${name}.`, start: 50, most: spare, tall: Math.max(spare, 50), color: "you", create: (n) => core.giveCode(n), after: (n) => `It gives them ${gb(n)}, and works for 24 hours.` });
 }
+// Old files: tick what can go, and it moves to two friends.
+const ago = (when) => { const days = Math.round((Date.now() - when) / 864e5), n = days < 60 ? days : days < 700 ? Math.round(days / 30.4) : Math.round(days / 365); return `${n} ${days < 60 ? "days" : days < 700 ? "months" : "years"} ago`; };
+const HOW_LONG = [[90, "3 months"], [180, "6 months"], [365, "1 year"]];
+function freeUp() {
+  const { files, days, auto } = core.old(), room = Math.max(0, core.drive().free), going = new Set(files.filter((f) => !f.leave).map((f) => f.path));
+  const title = h("h2", { id: "dialog-title" }), full = h("p", { class: "wrong", role: "alert" }), itself = h("input", { type: "checkbox", role: "switch", class: "switch", checked: auto });
+  const go = btn("Move them out", async () => { close(); say(await core.moveOut([...going], itself.checked)); }, "dark");
+  const count = () => {
+    const size = files.filter((f) => going.has(f.path)).reduce((all, f) => all + f.size, 0);
+    title.textContent = size ? `Free up ${gb(size)}` : "Nothing picked";
+    full.textContent = size > room ? `Your friends only have room for ${gb(room)}. Untick some.` : "";
+    go.disabled = !size || size > room;
+  };
+  count();
+  sheet("", "", title, h("p", { class: "soft" }, `You haven't opened these in ${HOW_LONG.find(([n]) => n === days)[1]}. They move to two friends, and you can still open them any time.`),
+    h("div", { class: "lines old" }, files.map((f) => h("label", { class: "line" }, h("input", { type: "checkbox", class: "tick", checked: going.has(f.path), onchange: (e) => { if (e.target.checked) going.add(f.path); else going.delete(f.path); count(); } }),
+      h("span", { class: "what" }, h("b", null, f.name), h("span", { class: "soft" }, `${f.kind}, opened ${ago(f.last)}`)), h("span", { class: "soft" }, gb(f.size))))),
+    full, h("p", { class: "soft" }, "Apps, projects and anything it isn't sure about never show up here."),
+    h("label", { class: "line" }, h("span", null, "Keep doing this by itself"), itself), acts(btn("Cancel", close), go));
+}
 function redeem() {
   const wrong = h("p", { class: "wrong", role: "alert" }), field = h("input", { class: "field code", "aria-label": "Code", placeholder: "K7QM-4RZP", maxlength: 12, autocomplete: "off", spellcheck: "false" });
   sheet("Enter a code", "The one your friend sent you.", h("form", { onsubmit: (e) => {
@@ -216,14 +238,15 @@ function aboutFriend(id) {
   const f = core.friend(id);
   sheet(f.name, `${f.pc}, ${f.on ? "on right now" : "turned off"}`,
     h("div", { class: "lines" }, line("Gives you", gb(f.gives)), line("You're using", gb(f.used)), line("You give them", gb(f.gets)), line("They're using", gb(f.using))),
+    core.practice && h("label", { class: "line" }, h("span", null, `${f.name}'s PC is on`), h("input", { type: "checkbox", role: "switch", class: "switch", checked: f.on, onchange: (e) => core.turn(id, e.target.checked) })),
     acts(f.gets > 0 && !f.leaving && btn("Take my space back", () => { core.takeBack(id); close(); toast(f.using ? `${f.name}'s ${gb(f.using)} moves somewhere safe first` : `You took back ${gb(f.gets)}`); }), btn("Done", close, "dark")));
 }
 function aboutFile(name) {
   const f = core.files().find((one) => one.name === name), who = f.with.map((id) => core.friend(id).name);
   sheet(name, f.stuck ? `Can't open until ${names(who, "disjunction")} is back on` : `Saved with ${names(who)}`,
     h("div", { class: "lines" }, line("Size", gb(f.size)),
-      h("label", { class: "line" }, h("span", null, "Keep a copy on this computer"), h("input", { type: "checkbox", role: "switch", class: "switch", checked: f.here, onchange: (e) => core.keep(name, e.target.checked) }))),
-    acts(btn("Done", close), btn("Open", () => { if (say(core.open(name))) { close(); toast(`Opening ${name}`); } }, "dark")));
+      h("label", { class: "line" }, h("span", null, "Keep a copy on this computer"), h("input", { type: "checkbox", role: "switch", class: "switch", checked: f.here, onchange: async (e) => { const box = e.target; if (!say(await core.keep(name, box.checked))) box.checked = !box.checked; } }))),
+    acts(btn("Done", close), btn("Open", async () => { if (say(await core.open(name))) { close(); toast(`Opening ${name}`); } }, "dark")));
 }
 const saved = { alerts: true, startup: true, icloud: false };
 try { Object.assign(saved, JSON.parse(localStorage.getItem("settings"))); } catch {} // storage can be blocked
@@ -232,7 +255,10 @@ function settings() {
   const { disks } = core.computer(), now = core.giving().name;
   sheet("Settings", "",
     h("p", { style: "margin-top: 18px" }, "Give space from"), h("div", { class: "choice", role: "group", "aria-label": "Give space from" }, disks.map((d, i) => h("button", { type: "button", "aria-pressed": String(d.name === now), onclick: () => { if (say(core.shareFrom(i))) settings(); } }, d.name))),
-    h("div", { class: "lines" }, toggle("alerts", "Tell me when a friend's PC turns off"), toggle("startup", "Open when this computer starts"), ON_MAC && toggle("icloud", "Keep a locked copy in iCloud", "Only your files. Uses your iCloud space.")),
+    h("p", { style: "margin-top: 18px" }, "Move out files I haven't opened in"), h("div", { class: "choice", role: "group", "aria-label": "Move out files I haven't opened in" }, HOW_LONG.map(([days, name]) => h("button", { type: "button", "aria-pressed": String(days === core.old().days), onclick: async () => { await core.setOld({ days }); settings(); } }, name))),
+    h("div", { class: "lines" }, h("label", { class: "line" }, h("span", null, "Do that by itself"), h("input", { type: "checkbox", role: "switch", class: "switch", checked: core.old().auto, onchange: (e) => core.setOld({ auto: e.target.checked }) })), toggle("alerts", "Tell me when a friend's PC turns off"), toggle("startup", "Open when this computer starts"), ON_MAC && toggle("icloud", "Keep a locked copy in iCloud", "Only your files. Uses your iCloud space."),
+      core.code && h("div", { class: "line" }, h("div", null, h("p", null, "Recovery code"), h("p", { class: "soft" }, "Gets your files back on a new computer. Keep it somewhere safe.")), copy(core.code, "small")),
+      core.practice && h("div", { class: "line" }, h("span", null, "Practice files"), btn("Start over", () => { close(); toast("Making new practice files"); core.restart(); }, "small"))),
     acts(btn("Done", close, "dark")));
 }
 
@@ -298,3 +324,4 @@ $("dialog").addEventListener("close", () => {
   draw();
 });
 draw();
+setTimeout(() => document.body.classList.add("poured"), 1100);

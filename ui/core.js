@@ -1,23 +1,27 @@
 // The rules: who your friends are, what's stored where, and what each button does. app.js draws it.
-// It runs on the made-up friends in sample.js. Nothing here touches real files.
+// Opened as a plain page it runs on the made-up friends in sample.js and touches nothing.
+// Opened from the engine, your files, old files, sending and the drive are real, and those buttons ask the engine.
 //
 //   core.computer()  { name, disks: [{ name, size, own, friends, codes, left, full, spare, sharing }] }
 //   core.groups()    [{ id, name, color, friends: [{ id, name, pc, on, gives, used, free, files, gets, using, leaving }] }]
 //   core.drive()     { size, used, free }   what you can store with friends, every file saved twice
 //   core.files()     [{ name, size, with: [friend ids], here, original, stuck }]
 //   core.sending()   null or { name, size, copy: 1 or 2, sent, part: 0 to 1, to: friend id, both: [ids], paused, waiting }
+//   core.old()       { files: [{ name, path, kind, size, last, leave }], size, days, auto }   not touched in a while
+//   core.line()      [{ name, size }]  waiting to be sent
 //   core.request()   null or { code, size, disk }     core.codes()  [{ code, size, left }]     core.alerts()
 //   core.on(what, fn)  hears what happens. "change" fires after everything, so redraw the words there.
 const core = (() => {
   "use strict";
   const STEP = 5, MOST = 200; // GB
   const COLORS = ["lilac", "lime", "sky", "teal", "pink", "yellow"]; // orange is you, red means almost full
+  const LIVE = SAMPLE.live, UNIT = LIVE?.unit ?? "GB", LESS = UNIT === "GB" ? "MB" : "KB";
   let data = structuredClone(SAMPLE), used = new Set();
   const ears = {};
   const on = (what, fn) => { (ears[what] ??= new Set()).add(fn); return () => ears[what].delete(fn); };
   const tell = (what, about = {}) => { for (const fn of ears[what] ?? []) fn(about); if (what !== "progress" && what !== "change") for (const fn of ears.change ?? []) fn({ what, ...about }); };
 
-  const gb = (n) => (n > 0 && n < 0.95 ? `${Math.max(1, Math.round(n * 1000))} MB` : `${Math.round(n).toLocaleString()} GB`);
+  const gb = (n) => (n > 0 && n < 0.95 ? `${Math.max(1, Math.round(n * 1000))} ${LESS}` : `${Math.round(n).toLocaleString()} ${UNIT}`);
   const sum = (list, get) => list.reduce((all, one) => all + get(one), 0);
   const names = (list, type = "conjunction") => new Intl.ListFormat("en", { type }).format(list);
   const friend = (id) => data.friends.find((f) => f.id === id);
@@ -34,7 +38,8 @@ const core = (() => {
   function disk(one, i) {
     const shares = i === data.disk, friends = shares ? sum(data.friends, (f) => f.gets) : 0, codes = shares ? sum(data.codes, (c) => c.size) : 0;
     const left = one.size - one.own - friends - codes, keep = one.size * 0.1; // a tenth always stays free for you
-    return { name: one.name, size: one.size, own: one.own, friends, codes, left, keep, full: left < keep, spare: Math.max(0, Math.floor((left - keep) / STEP) * STEP), sharing: shares };
+    const old = i === 0 ? sum(data.old.files, (f) => f.size) : 0;
+    return { name: one.name, size: one.size, own: one.own, old, friends, codes, left, keep, full: left < keep, spare: Math.max(0, Math.floor((left - keep) / STEP) * STEP), sharing: shares };
   }
   const computer = () => ({ name: data.device, disks: data.disks.map(disk) });
   const giving = () => disk(data.disks[data.disk], data.disk);
@@ -51,7 +56,7 @@ const core = (() => {
   /* ---- sending a file: one copy to one friend, then another copy to a second friend */
 
   let timer = 0;
-  const sending = () => data.sending && { name: data.sending.name, size: data.sending.size, copy: data.sending.copy, sent: data.sending.sent, part: data.sending.sent / data.sending.size, to: data.sending.both[data.sending.copy - 1], both: data.sending.both, paused: Boolean(data.sending.paused), waiting: !friend(data.sending.both[data.sending.copy - 1]).on };
+  const sending = () => data.sending && { name: data.sending.name, size: data.sending.size, copy: data.sending.copy, sent: data.sending.sent, part: data.sending.sent / data.sending.size, to: data.sending.both[data.sending.copy - 1], both: data.sending.both, out: Boolean(data.sending.out), paused: Boolean(data.sending.paused), waiting: !friend(data.sending.both[data.sending.copy - 1]).on };
   const takers = (size) => friends().filter((f) => f.on && !f.leaving && f.free >= size).sort((a, b) => b.free - a.free).slice(0, 2).map((f) => f.id);
   function run() {
     clearInterval(timer);
@@ -65,26 +70,46 @@ const core = (() => {
       tell("progress", sending());
       if (s.sent < s.size) return;
       if (s.copy === 1) { tell("copied", { name: s.name, to: s.both[0], copy: 1 }); s.copy = 2; s.sent = 0; return; }
-      const done = { name: s.name, size: s.size, with: s.both, here: false, original: true };
+      const done = { name: s.name, size: s.size, with: s.both, here: false, original: !s.out };
       data.files.push(done);
       data.sending = null;
       clearInterval(timer);
       tell("copied", { name: done.name, to: done.with[1], copy: 2 });
       alert(`${done.name} is saved with 2 friends`);
-      tell("sent", { ...done });
+      if (s.out) { data.disks[0].own -= s.size; tell("gone", { name: s.name, size: s.size }); }
+      next();
+      tell("sent", { ...done, out: s.out });
     }, 50);
   }
-  function send(name, size) {
-    if (data.sending) return { no: `${data.sending.name} is still sending` };
-    if (file(name)) return { no: `${name} is already in your drive` };
-    const both = takers(size);
-    if (both.length < 2) return { no: "Two friends need to be on, with enough room" };
-    data.sending = { name, size, sent: 0, copy: 1, both };
+  function next() {
+    const job = !data.sending && data.line.shift();
+    if (!job) return;
+    const both = takers(job.size);
+    if (both.length < 2) { tell("kept", { name: job.name, why: "Two friends need to be on, with enough room" }); return next(); }
+    data.sending = { ...job, sent: 0, copy: 1, both };
     tell("send", sending());
     run();
+  }
+  function send(name, size, out = false) { // out: the original goes away once both copies are checked
+    if (file(name) || [data.sending, ...data.line].some((job) => job?.name === name)) return { no: `${name} is already in your drive` };
+    data.line.push({ name, size, out });
+    next();
     return { ok: true };
   }
+  const addFile = (f) => (LIVE ? fetch(`/api/add?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f }).then((r) => r.json(), () => ({ no: "Storage Share isn't running" })) : send(f.name, f.size / 1e9)); // the plain page only looks at the name and size
   const pause = () => { const s = data.sending; if (s) { s.paused = !s.paused; tell("pause", sending()); } };
+
+  /* ---- old files: what you haven't touched in a while and nothing needs */
+
+  const old = () => ({ files: data.old.files.map((f) => ({ ...f, path: f.path ?? f.name })), size: sum(data.old.files, (f) => f.size), days: data.old.days, auto: data.old.auto });
+  function moveOut(paths, auto) {
+    const going = old().files.filter((f) => paths.includes(f.path));
+    data.old.files = data.old.files.filter((f) => !paths.includes(f.path ?? f.name));
+    data.old.auto = auto;
+    for (const f of going) send(f.name, f.size, true);
+    tell("move");
+  }
+  function setOld(how) { Object.assign(data.old, how); tell("old"); }
 
   /* ---- everything else you can do. Each returns { no: "why" } when it can't. */
 
@@ -128,17 +153,37 @@ const core = (() => {
   }
   function keep(name, here) { const one = file(name); one.here = here; tell(here ? "keep" : "free-up", { name, size: one.size }); }
   function open(name) { const one = files().find((f) => f.name === name); if (one.stuck) return { no: `Can't open until ${names(one.with.map((id) => friend(id).name), "disjunction")} is back on` }; tell("open", { ...one, from: one.here || one.original ? null : one.with.find((id) => friend(id).on) }); return { ok: true }; }
-  function deleteOriginal(name) { file(name).original = false; tell("delete-original", { name, size: file(name).size }); }
+  function deleteOriginal(name) { file(name).original = false; data.disks[0].own -= file(name).size; tell("delete-original", { name, size: file(name).size }); }
   function createGroup(name, color = COLORS.find((c) => !data.groups.some((g) => g.color === c)) ?? COLORS[0]) { const g = { id: newCode(), name, color }; data.groups.push(g); tell("group", { ...g }); return g; }
   function recolor(id, color) { data.groups.find((g) => g.id === id).color = color; tell("recolor", { id, color }); }
   function shareFrom(which) { const one = data.disks[which], needed = giving().friends + giving().codes; if (which !== data.disk && one.size * 0.9 - one.own < Math.max(10, needed)) return { no: `${one.name} is too full` }; data.disk = which; tell("share-from", { disk: which }); return { ok: true }; }
   function readAlerts() { for (const a of data.alerts) a.isNew = false; tell("read"); }
 
   if (new URLSearchParams(location.search).has("empty")) Object.assign(data, { groups: [], friends: [], files: [], sending: null, codes: [], alerts: [] }); // how it looks on day one: add ?empty to the address
-  if (data.sending) { data.sending.both = ["sam", "dad"]; addEventListener("load", () => setTimeout(run, 2500)); } // the file that was already on its way
+  if (data.sending) { data.sending.both = ["sam", "dad"]; if (!LIVE) addEventListener("load", () => setTimeout(run, 2500)); } // the file that was already on its way
+
+  /* ---- when the engine is running, it does the real work */
+
+  const please = (what, about) => fetch("/api/do", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ what, ...about }) }).then((r) => r.json(), () => ({ no: "Storage Share isn't running" }));
+  function take(state) {
+    if (state.disk0) { data.disks = [{ name: "Practice drive", size: state.disk0.size, own: state.disk0.size - state.disk0.left }, ...data.disks.slice(1)]; data.device = state.device; }
+    if (state.on) for (const f of data.friends) f.on = state.on[f.id] ?? f.on;
+    for (const key of ["files", "line", "old", "alerts", "sending"]) if (key in state) data[key] = state[key];
+  }
+  if (LIVE) {
+    take(LIVE);
+    const live = new EventSource("/api/live");
+    live.onmessage = (e) => { const { what, about, state } = JSON.parse(e.data); if (what === "reload") return location.reload(); take(state); if (what === "progress") { if (data.sending) tell("progress", sending()); } else tell(what, about); };
+  }
+  const real = LIVE && {
+    live: true, practice: LIVE.practice, code: LIVE.code, hasDrive: LIVE.drive,
+    pause: () => please("pause"), turn: (id, on) => please("turn", { id, on }), open: (name) => please("open", { name }), keep: (name, here) => please("keep", { name, here }), deleteOriginal: (name) => please("letgo", { name }),
+    moveOut: (paths, auto) => please("move", { paths, auto, leave: data.old.files.map((f) => f.path).filter((p) => !paths.includes(p)) }), setOld: (how) => please("old", how), readAlerts() { readAlerts(); please("read"); }, showDrive: () => please("drive"), restart: () => please("restart"),
+  };
 
   return { computer, groups, friends, friend: (id) => friends().find((f) => f.id === id), drive, files, sending, giving,
     request: () => data.request && { ...data.request }, codes: () => data.codes.map((c) => ({ ...c })), alerts: () => data.alerts.map((a) => ({ ...a })),
-    on, send, pause, turn, give, takeBack, ask, cancelRequest, giveCode, cancelCode, redeem, keep, open, deleteOriginal, createGroup, recolor, shareFrom, readAlerts, newCode, gb, names, COLORS, STEP, MOST };
+    old, line: () => data.line.map((job) => ({ ...job })), moveOut, setOld, addFile, UNIT,
+    on, send, pause, turn, give, takeBack, ask, cancelRequest, giveCode, cancelCode, redeem, keep, open, deleteOriginal, createGroup, recolor, shareFrom, readAlerts, newCode, gb, names, COLORS, STEP, MOST, ...real };
 })();
 window.core = core; // so tests can reach it

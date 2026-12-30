@@ -15,7 +15,7 @@ const Juice = (() => {
       this.pen = this.canvas.getContext("2d");
       this.h = new Float32Array(COLS + 1);
       this.v = new Float32Array(COLS + 1);
-      this.w = this.t = this.level = this.want = this.rise = this.stream = 0;
+      this.w = this.t = this.level = this.want = this.rise = this.stream = this.foam = this.foamWant = 0;
       this.pouring = this.frozen = false;
       this.float = null;
       this.seed = Math.random() * 9;
@@ -43,6 +43,7 @@ const Juice = (() => {
     colors() { const css = getComputedStyle(this.canvas); this.a = css.getPropertyValue("--a").trim(); this.b = css.getPropertyValue("--b").trim(); wake(); }
     fill(level) { this.want = Math.min(1, Math.max(0, level)); if (still.matches) this.level = this.want; wake(); }
     jump(level) { this.fill(level); this.level = this.want; this.rise = 0; } // stays right under your hand while you pull
+    froths(foam) { this.foamWant = foam; if (still.matches) this.foam = foam; wake(); } // foam floats on top: the part you could do without
     pour(on) { this.pouring = on; wake(); }
     poke(at, power) { if (still.matches || this.frozen) return; for (let i = 0; i <= COLS; i++) this.v[i] += power * Math.exp(-(((i / COLS - at) * 9) ** 2)); wake(); }
     tip(power) { if (still.matches || this.frozen) return; for (let i = 0; i <= COLS; i++) this.v[i] += (i / COLS - 0.5) * power; wake(); }
@@ -50,6 +51,7 @@ const Juice = (() => {
       const { h, v } = this;
       this.rise += ((this.want - this.level) * 34 - this.rise * 10) * dt;
       this.level = Math.max(0, this.level + this.rise * dt);
+      this.foam += (this.foamWant - this.foam) * Math.min(1, dt * 4);
       this.stream += ((this.pouring ? 1 : 0) - this.stream) * Math.min(1, dt * 7);
       if (this.stream > 0.5) this.poke(0.5 + Math.sin(time * 3) * 0.03, -170 * dt * (1 + Math.sin(time * 23) * 0.8));
       if (Math.abs(this.rise) > 0.05) this.poke(0.5 + Math.sin(time * 5 + this.seed) * 0.4, this.rise * 160 * dt * Math.sin(time * 9));
@@ -69,6 +71,14 @@ const Juice = (() => {
       return RIM + (this.t - RIM - BASE) * (1 - this.level) - (this.h[i] + (this.h[i + 1] - this.h[i]) * (at - i)) * (off ? 0.6 : 1) + Math.sin(time * 1.3 + x * 5.2 + this.seed + off) * swell + Math.sin(time * 0.8 - x * 3.1 + off * 2) * swell * 0.6;
     }
     line(time, off, lift) { const { pen, w } = this; pen.beginPath(); for (let i = 0; i <= COLS; i++) pen.lineTo((i / COLS) * w, this.top(i / COLS, time, off) - lift); }
+    froth(time) {
+      const { pen, w } = this, deep = this.foam * (this.t - RIM - BASE), r = Math.max(5, Math.min(11, deep * 0.2)), n = Math.ceil(w / (r * 1.5));
+      this.line(time, 0, 0);
+      for (let i = n; i >= 0; i--) { const x = (i / n) * w; pen.arc(x, this.top(Math.min(1, x / w), time) + deep - r, r * (0.8 + 0.35 * Math.abs(Math.sin(i * 2.4 + this.seed))), 0, Math.PI); }
+      pen.closePath(); pen.fillStyle = "#ffffffb8"; pen.fill();
+      pen.fillStyle = "#ffffff96";
+      for (let i = 0; i < w / 9; i++) { const x = (Math.sin(i * 12.9 + this.seed) * 0.5 + 0.5) * w, y = this.top(x / w, time) + (0.12 + 0.7 * Math.abs(Math.sin(i * 7.7))) * deep; pen.beginPath(); pen.arc(x, y, r * (0.2 + 0.35 * Math.abs(Math.sin(i * 3.3))), 0, 7); pen.fill(); }
+    }
     draw(time) {
       const { pen, w, t } = this;
       if (!w || !t || !this.a) return;
@@ -85,6 +95,7 @@ const Juice = (() => {
         this.line(time, 2.2, this.frozen ? 0 : Math.min(7, t * 0.026)); pen.globalAlpha = 0.42; pen.fillStyle = this.a; body(); pen.globalAlpha = 1; // the far side
         this.line(time, 0, 0);
         const color = pen.createLinearGradient(0, y, w * 0.3, t); color.addColorStop(0, this.a); color.addColorStop(1, this.b); pen.fillStyle = color; body();
+        if (this.foam > 0.004) this.froth(time);
         this.line(time, 0, -1.5); pen.strokeStyle = "#ffffffb3"; pen.lineWidth = 2; pen.stroke();
         pen.fillStyle = "#ffffff66";
         if (!this.frozen) for (const b of this.bubbles.slice(0, Math.max(3, Math.round(w / 40)))) { const at = t - BASE - b.y * (t - BASE - this.top(b.x, time) - 6); pen.beginPath(); pen.arc(b.x * w, at, b.r * Math.min(3, 1 + w / 150), 0, 7); pen.fill(); }
@@ -105,7 +116,7 @@ const Juice = (() => {
       if (dx || dy) g.tip(Math.max(-500, Math.min(500, -dx * 14)) + dy * 3); // move the window and it sloshes
       if (!still.matches) g.step(dt, now / 1000);
       g.draw(now / 1000);
-      busy ||= g.pouring || Math.abs(g.want - g.level) > 0.001 || Math.abs(g.v[8]) + Math.abs(g.v[30]) > 1.5;
+      busy ||= g.pouring || Math.abs(g.want - g.level) > 0.001 || Math.abs(g.foamWant - g.foam) > 0.001 || Math.abs(g.v[8]) + Math.abs(g.v[30]) > 1.5;
     }
     // Rests when nobody's looking at the window, so it doesn't use up battery.
     running = (still.matches || !document.hasFocus()) && !busy ? 0 : requestAnimationFrame(frame);

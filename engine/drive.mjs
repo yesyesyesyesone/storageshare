@@ -1,0 +1,103 @@
+// The Storage Share drive in Finder and File Explorer. Your files show up in the folders they came from,
+// and opening one gets it from a friend and unlocks it on the way. You can only read from it, so nothing in it can get messed up.
+// It speaks WebDAV, which macOS and Windows can both show as a drive on their own.
+import http from "node:http";
+import { randomBytes } from "node:crypto";
+import { mkdir, realpath } from "node:fs/promises";
+import { basename, dirname, join, relative, sep } from "node:path";
+import { execFile } from "node:child_process";
+
+export const TITLE = "Storage Share";
+const run = (command, args) => new Promise((done) => execFile(command, args, { timeout: 20000 }, (fail, out, more) => done({ ok: !fail, text: `${out}${more}`.trim() })));
+const xml = (text) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const TYPES = { mov: "video/quicktime", mp4: "video/mp4", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", pdf: "application/pdf", wav: "audio/wav", mp3: "audio/mpeg", zip: "application/zip" };
+
+// Every folder and file in the drive, by path. "root" is the folder on this computer that the top of the drive stands for.
+export function tree(files, root) {
+  const all = new Map([["", { kids: new Set(), time: 0 }]]);
+  for (const file of files) {
+    let path = relative(root, file.path).split(sep).join("/");
+    if (path.startsWith("..") || /^[A-Za-z]:/.test(path) || path.startsWith("/")) path = `Other/${basename(file.path)}`;
+    path = path.normalize("NFC");
+    for (let n = 2, first = path; all.has(path); n++) path = first.replace(/(\.[^./]*)?$/, ` (${n})$1`);
+    const parts = path.split("/");
+    for (let i = 0; i < parts.length; i++) {
+      const at = parts.slice(0, i).join("/");
+      if (!all.has(at)) all.set(at, { kids: new Set(), time: 0 });
+      all.get(at).kids.add(parts.slice(0, i + 1).join("/")); all.get(at).time = Math.max(all.get(at).time, file.time);
+    }
+    all.set(path, { file, time: file.time });
+  }
+  return all;
+}
+
+export async function serveDrive({ vault, root, port = 0 }) {
+  const secret = randomBytes(16).toString("hex"), start = `/${secret}/${encodeURIComponent(TITLE)}`; // so other programs and web pages can't guess the address
+  let all = tree(vault.files, root);
+  vault.on("change", () => { all = tree(vault.files, root); });
+  const row = (path, one) => `<D:response><D:href>${xml(`${start}/${path.split("/").map(encodeURIComponent).join("/")}${one.kids && path ? "/" : ""}`)}</D:href><D:propstat><D:prop><D:displayname>${xml(path.split("/").pop() || TITLE)}</D:displayname><D:resourcetype>${one.kids ? "<D:collection/>" : ""}</D:resourcetype>${one.file ? `<D:getcontentlength>${one.file.size}</D:getcontentlength><D:getetag>"${one.file.id}"</D:getetag>` : ""}<D:getlastmodified>${new Date(one.time || Date.now()).toUTCString()}</D:getlastmodified><D:creationdate>${new Date(one.time || Date.now()).toISOString()}</D:creationdate></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`;
+
+  async function answer(q, r) {
+    q.resume();
+    const no = (code) => { r.writeHead(code); r.end(); };
+    if (!/^(127\.0\.0\.1|localhost):\d+$/.test(q.headers.host ?? "") || !q.url.startsWith(`/${secret}`)) return no(404);
+    if (q.method === "OPTIONS") { r.writeHead(200, { DAV: "1", "MS-Author-Via": "DAV", Allow: "OPTIONS, GET, HEAD, PROPFIND" }); return r.end(); }
+    let path;
+    try { path = decodeURIComponent(q.url.split("?")[0]).normalize("NFC").slice(secret.length + 2); } catch { return no(400); }
+    if (path !== TITLE && !path.startsWith(`${TITLE}/`)) return no(404);
+    path = path.slice(TITLE.length + 1).replace(/\/$/, "");
+    const one = path === ".metadata_never_index" ? { file: { size: 0, id: "none" }, time: 1 } : all.get(path); // tells Spotlight not to pull every file back to index it
+    if (!one) return no(404);
+    if (q.method === "PROPFIND") {
+      r.writeHead(207, { "Content-Type": "application/xml; charset=utf-8" });
+      return r.end(`<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">${row(path, one)}${one.kids && q.headers.depth !== "0" ? [...one.kids].map((kid) => row(kid, all.get(kid))).join("") : ""}</D:multistatus>`);
+    }
+    if (q.method !== "GET" && q.method !== "HEAD") return no(403); // read only
+    if (!one.file) return no(405);
+    const { file } = one, [, a, b] = /^bytes=(\d*)-(\d*)$/.exec(q.headers.range ?? "") ?? [], part = Boolean(a || b);
+    const from = a ? Number(a) : b ? Math.max(0, file.size - Number(b)) : 0, to = a && b ? Math.min(Number(b), file.size - 1) : file.size - 1;
+    if (part && (from > to || from >= file.size)) { r.writeHead(416, { "Content-Range": `bytes */${file.size}` }); return r.end(); }
+    // macOS asks for whole blocks while the rest is still coming, and if the last block is short it adds empty bytes to the end of the file. Saying no makes it wait for the real ending.
+    if (part && b && Number(b) >= file.size && /WebDAVFS/.test(q.headers["user-agent"])) { r.writeHead(416, { "Content-Range": `bytes */${file.size}` }); return r.end(); }
+    const head = { "Content-Type": TYPES[file.name?.split(".").pop().toLowerCase()] ?? "application/octet-stream", "Content-Length": to - from + 1, "Accept-Ranges": "bytes", ETag: `"${file.id}"`, "Last-Modified": new Date(one.time).toUTCString(), "X-Content-Type-Options": "nosniff", ...(part && { "Content-Range": `bytes ${from}-${to}/${file.size}` }) };
+    if (q.method === "HEAD" || !file.size) { r.writeHead(part ? 206 : 200, head); return r.end(); }
+    const pieces = vault.read(file, from, to), first = await pieces.next().catch(() => null); // makes sure a friend is on before promising anything
+    if (!first) return no(503);
+    r.writeHead(part ? 206 : 200, head);
+    for (let now = first; !now.done && !r.destroyed; now = await pieces.next()) if (!r.write(now.value)) await room(r);
+    r.end();
+  }
+  const server = http.createServer((q, r) => answer(q, r).catch(() => { if (r.headersSent) r.destroy(); else { r.writeHead(500); r.end(); } }));
+  await new Promise((done, fail) => server.once("error", fail).listen(port, "127.0.0.1", done));
+  return { url: `http://127.0.0.1:${server.address().port}${start}/`, stop: () => new Promise((done) => { server.close(done); server.closeAllConnections(); }) };
+}
+
+// Waits until there's room to send more, or nobody's listening anymore.
+const room = (r) => new Promise((go) => { const on = () => { r.off("drain", on); r.off("close", on); go(); }; r.on("drain", on); r.on("close", on); });
+
+/* ---- putting it in Finder or File Explorer */
+
+export async function mount(url, at) {
+  if (process.platform === "darwin") {
+    await unmount(at); // left over from last time
+    await mkdir(at, { recursive: true });
+    const { ok, text } = await run("/sbin/mount_webdav", ["-S", "-v", TITLE, url, at]);
+    return ok ? { at } : { no: text || "macOS couldn't show the drive" };
+  }
+  if (process.platform === "win32") { // not tried on a real Windows PC yet
+    const { ok, text } = await run("net", ["use", "*", url.replace("127.0.0.1", "localhost").replace(/\/$/, ""), "/persistent:no"]), letter = /\b([A-Z]:)/.exec(text)?.[1];
+    return ok && letter ? { at: `${letter}\\` } : { no: text };
+  }
+  return { no: "Only Mac and Windows can show the drive" };
+}
+export async function unmount(at) {
+  if (process.platform === "darwin") {
+    const real = join(await realpath(dirname(at)).catch(() => dirname(at)), basename(at)); // the list shows /private/var where we'd say /var
+    if ((await run("/sbin/mount", [])).text.includes(` on ${real} (`)) await run("/sbin/umount", ["-f", real]);
+  }
+  else if (process.platform === "win32" && /^[A-Z]:/.test(at)) await run("net", ["use", at.slice(0, 2), "/delete", "/y"]);
+}
+export const show = (path) => process.env.QUIET ? console.log(`would open ${path}`) : run(process.platform === "darwin" ? "/usr/bin/open" : "explorer", [path]);
+
+// Takes the drive away if the app gets killed, so Finder isn't left holding a dead one.
+if (process.send && process.argv[2] === "guard") process.on("disconnect", () => unmount(process.argv[3]).then(() => process.exit()));

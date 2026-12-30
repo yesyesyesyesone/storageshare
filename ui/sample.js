@@ -22,6 +22,14 @@ const SAMPLE = {
     { name: "Old school projects", size: 12, with: ["maya", "leo"], here: true },
     { name: "3D models", size: 8, with: ["maya", "leo"], here: false, original: true }, // the one you dragged in is still on this computer
   ],
+  // Files on this computer you haven't opened in a long time, that no app or project needs. "last" is when you last did.
+  old: { days: 180, auto: false, files: [
+    { name: "Lake trip video.mov", kind: "Video", size: 31, last: Date.now() - 430 * 864e5 },
+    { name: "Old game installer.dmg", kind: "Installer", size: 24, last: Date.now() - 610 * 864e5 },
+    { name: "Band practice.wav", kind: "Music", size: 17, last: Date.now() - 300 * 864e5 },
+    { name: "School slides.pdf", kind: "Document", size: 14, last: Date.now() - 790 * 864e5 },
+  ] },
+  line: [], // waiting for the file that's sending
   sending: { name: "Old laptop backup", size: 16, sent: 6, copy: 1 },
   disks: [
     { name: ON_MAC ? "Macintosh HD" : "C: drive", size: 500, own: 455 },
