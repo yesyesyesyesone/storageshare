@@ -8,9 +8,9 @@ import { tmpdir } from "node:os";
 import { execFile } from "node:child_process";
 import { Friend, keepFor } from "./friend.mjs";
 import { Vault } from "./vault.mjs";
-import { mount, serveDrive, unmount } from "./drive.mjs";
+import { mount, serveDrive } from "./drive.mjs";
 
-const PIECE = 64 * 1024, MB = 1e6, nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const NO = /Read-only|denied|not permitted|not supported|Input\/output/, PIECE = 64 * 1024, MB = 1e6, nap = (ms) => new Promise((r) => setTimeout(r, ms));
 async function world({ limits = [50 * MB, 50 * MB], speed = 0, busy = async () => new Set() } = {}) {
   const top = await mkdtemp(join(tmpdir(), "vault-")), mine = join(top, "mine"), pcs = [], friends = [];
   await mkdir(join(mine, "Movies"), { recursive: true });
@@ -124,16 +124,18 @@ test("strangers can't get into a friend's folder", async () => {
   const wrong = new Friend({ id: "x", name: "x", url, key: randomBytes(32) }); await assert.rejects(wrong.room(), /403/); await assert.rejects(w.friends[0].get("../../home/key"), /doesn't have it|403/); await assert.rejects(w.friends[0].get("..%2f..%2fhome%2fkey"), /doesn't have it/);
   await w.end();
 });
-test("shows up as a real drive, in the folders they came from", { skip: process.platform !== "darwin" }, async () => {
+test("shows up as a real drive, in the folders they came from", { skip: process.platform === "win32" || (process.platform === "linux" && !process.env.DBUS_SESSION_BUS_ADDRESS) }, async () => { // Windows has its own test
+
   const w = await world(), one = await w.file("Movies/Été & <lake>.mov", 300000), two = await w.file("50% off #1.pdf"); await w.vault.add([one.at, two.at], { out: true });
-  const drive = await serveDrive({ vault: w.vault, root: w.mine }), at = join(w.top, "drive"); assert.equal((await mount(drive, at)).at, at);
+  const drive = await serveDrive({ vault: w.vault, root: w.mine }), at = join(w.top, "drive"), shown = await mount(drive, at); assert.equal(shown.at, at, shown.no);
   const sh = (command, ...args) => new Promise((done) => execFile(command, args, { encoding: "buffer", maxBuffer: 1e8, timeout: 15000 }, (fail, out, err) => done({ fail: fail && err.toString(), out }))); // from outside, the way Finder would: this process can't wait on its own drive
   try {
     assert.deepEqual((await sh("ls", at)).out.toString().trim().split("\n"), ["50% off #1.pdf", "Movies"]); assert.equal((await sh("ls", join(at, "Movies"))).out.toString().trim().normalize("NFC"), "Été & <lake>.mov");
     assert.ok((await sh("cat", join(at, "Movies/Été & <lake>.mov"))).out.equals(one.data)); await w.pcs[0].off(); assert.ok((await sh("cat", join(at, "50% off #1.pdf"))).out.equals(two.data));
-    assert.match((await sh("touch", join(at, "new.txt"))).fail, /Read-only/); assert.match((await sh("rm", "-f", join(at, "50% off #1.pdf"))).fail, /Read-only/);
+    await sh("touch", join(at, "new.txt")); assert.ok(!(await sh("ls", at)).out.toString().includes("new.txt")); // some versions of touch don't say when it didn't work
+    assert.match((await sh("rm", "-f", join(at, "50% off #1.pdf"))).fail, NO);
     const three = await w.file("later.zip"); await w.pcs[0].on(); await w.vault.add([three.at], { out: true }); let seen = 0; const start = Date.now(); while (Date.now() - start < 20000 && !(seen = (await sh("ls", at)).out.toString().includes("later.zip"))) await nap(250); console.log(`a new file showed up in the drive after ${Date.now() - start} ms`); assert.ok(seen);
-  } finally { await unmount(at); }
+  } finally { await shown.stop(); }
   const bare = drive.url.replace(/\/[0-9a-f]{32}\//, "/0/"); assert.equal((await fetch(bare)).status, 404);
   const some = await fetch(`${drive.url}${encodeURIComponent("50% off #1.pdf")}`, { headers: { Range: "bytes=10-19" } }); assert.equal(some.status, 206); assert.ok(Buffer.from(await some.arrayBuffer()).equals(two.data.subarray(10, 20)));
   await drive.stop(); await w.end();

@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /opt/storage-share/node /opt/storage-share/app/engine/start.mjs "$@"

@@ -10,7 +10,7 @@ import { homedir, tmpdir } from "node:os";
 import { serveDrive } from "./drive.mjs";
 import { build, mountWindows, nameFor } from "./windows.mjs";
 
-const WINDOWS = process.platform === "win32", nap = (ms) => new Promise((r) => setTimeout(r, ms)), hash = (b) => createHash("sha256").update(b).digest("hex");
+const { PSModulePath, ...env } = process.env, WINDOWS = process.platform === "win32", nap = (ms) => new Promise((r) => setTimeout(r, ms)), hash = (b) => createHash("sha256").update(b).digest("hex");
 // A vault with only the parts the drive uses.
 function pretend(files) {
   const v = Object.assign(new EventEmitter(), { files: [], data: new Map(), off: false, slow: 0, asked: 0, add(path, data) { const f = { id: randomBytes(16).toString("hex"), name: path.split(/[\\/]/).pop(), path, size: data.length, time: Date.parse("2024-05-01T10:00:00Z") }; v.data.set(f.id, data); v.files.push(f); return f; },
@@ -40,7 +40,7 @@ test("tells the helper about every file, and gives it the parts it asks for", as
 test("shows up in File Explorer, takes no space, and opens", { skip: !WINDOWS }, async (t) => {
   const top = await mkdtemp(join(homedir(), "storage-share-test-")), at = join(top, "Storage Share"), home = join(top, "app"), root = "C:\\Users\\me";
   const big = randomBytes(9e6 + 123), v = pretend([[`${root}\\Movies\\Été & more.mov`, big], [`${root}\\small.pdf`, randomBytes(700)], [`${root}\\empty.txt`, Buffer.alloc(0)], [`${root}\\Movies\\second.zip`, randomBytes(3e6)]]), drive = await serveDrive({ vault: v, root });
-  const sh = (command) => new Promise((done) => execFile("powershell", ["-NoProfile", "-Command", command], { timeout: 60000 }, (fail, out, err) => done({ fail: fail && `${err}`, out: out.trim() }))); // from another program, like opening it for real
+  const sh = (command) => new Promise((done) => execFile("powershell", ["-NoProfile", "-Command", command], { env, timeout: 60000 }, (fail, out, err) => done({ fail: fail && `${err}`, out: out.trim() }))); // from another program, like opening it for real
   const sum = (path) => sh(`(Get-FileHash -Algorithm SHA256 -LiteralPath '${path}').Hash.ToLower()`), onDisk = async (path) => (await stat(path)).blocks * 512;
   const made = await build(home); assert.equal(made.no, undefined, made.no);
   let shown = await mountWindows(drive, at, home); assert.equal(shown.no, undefined, shown.no);
@@ -55,7 +55,7 @@ test("shows up in File Explorer, takes no space, and opens", { skip: !WINDOWS },
     await t.test("gives the space back", async () => { await shown.freeUp(); assert.equal(await onDisk(movie), 0); assert.ok((await stat(movie)).size === big.length); });
     await t.test("can't be changed by accident", async () => { assert.ok((await sh(`Add-Content -LiteralPath '${small}' -Value x -ErrorAction Stop`)).fail); });
     await t.test("says no quickly when no friend is on, and works again after", async () => { v.off = true; const start = Date.now(); assert.ok((await sum(movie)).fail); assert.ok(Date.now() - start < 30000); v.off = false; assert.equal((await sum(movie)).out, hash(big)); });
-    await t.test("waits more than a minute for a slow friend", async () => { await shown.freeUp(); v.slow = 70000; const r = await new Promise((done) => execFile("powershell", ["-NoProfile", "-Command", `(Get-FileHash -LiteralPath '${small}').Hash.ToLower()`], { timeout: 170000 }, (_, out) => done(out.trim()))); v.slow = 0; assert.equal(r, hash(v.data.get(v.files[1].id))); });
+    await t.test("waits more than a minute for a slow friend", async () => { await shown.freeUp(); v.slow = 70000; const r = await new Promise((done) => execFile("powershell", ["-NoProfile", "-Command", `(Get-FileHash -LiteralPath '${small}').Hash.ToLower()`], { env, timeout: 170000 }, (_, out) => done(out.trim()))); v.slow = 0; assert.equal(r, hash(v.data.get(v.files[1].id))); });
     await t.test("adds and takes away files, and never touches yours", async () => {
       await writeFile(join(at, "mine.txt"), "mine"); v.files.splice(3, 1); v.add(`${root}\\New\\later.zip`, randomBytes(5000)); v.emit("change");
       for (let i = 0; i < 60 && (existsSync(second) || !existsSync(join(at, "New", "later.zip"))); i++) await nap(100);

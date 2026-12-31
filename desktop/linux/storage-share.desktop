@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Storage Share
+Comment=Your friends' empty space, as a drive on your computer
+Exec=storage-share --open
+Icon=storage-share
+Terminal=false
+Categories=Utility;Network;FileTransfer;
+StartupWMClass=storage-share
+Actions=quit;
+
+[Desktop Action quit]
+Name=Quit
+Exec=storage-share --quit

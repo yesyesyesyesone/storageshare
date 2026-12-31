@@ -3,7 +3,44 @@ on: { push: { paths-ignore: ["**.md"] } }
 permissions: { contents: read }
 jobs:
   test:
-    strategy: { fail-fast: false, matrix: { os: [windows-latest, macos-latest] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-latest, macos-latest, ubuntu-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26 }
+      - run: npm ci --ignore-scripts
+      - name: Get what a Linux desktop already has
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q gvfs gvfs-backends gvfs-fuse libglib2.0-bin dbus
+      - name: The drive on Windows
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: node --test --test-force-exit engine/windows.test.mjs
+      - name: Saving, opening, the drive on Mac and Linux, and finding old files
+        if: ${{ !cancelled() }}
+        run: ${{ runner.os == 'Linux' && 'export XDG_RUNTIME_DIR="$(mktemp -d)"; dbus-run-session --' || '' }} node --test --test-force-exit engine/vault.test.mjs engine/check.test.mjs
+      - name: Codes over the internet
+        if: ${{ !cancelled() }}
+        run: node --test --test-force-exit engine/link.test.mjs
+      - name: The app
+        if: ${{ !cancelled() }}
+        run: ${{ runner.os == 'Linux' && 'export XDG_RUNTIME_DIR="$(mktemp -d)"; dbus-run-session --' || '' }} node --test --test-force-exit desktop/app.test.mjs
+      - name: Make the app
+        if: ${{ !cancelled() }}
+        run: npm run app && ls dist
+      - name: Install it on Linux
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: sudo apt-get install -y -q ./dist/storage-share.deb && storage-share --quit
+      - name: Zip the Mac app, so it stays an app
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: cd dist && ditto -c -k --keepParent "Storage Share.app" "Storage Share.zip" && rm -r "Storage Share.app"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: "Storage Share for ${{ runner.os }}", path: dist, if-no-files-found: error }
+  three-computers:
+    strategy: { fail-fast: false, matrix: { include: [{ os: macos-latest, what: host, with: a }, { os: windows-latest, what: join, with: a }, { os: windows-latest, what: host, with: b }, { os: ubuntu-latest, what: join, with: b }] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -11,19 +48,4 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 26 }
       - run: npm ci --ignore-scripts
-      - run: node --test --test-force-exit engine/windows.test.mjs
-        if: ${{ !cancelled() }}
-      - run: node --test --test-force-exit engine/vault.test.mjs engine/check.test.mjs
-        if: ${{ !cancelled() }}
-      - run: node --test --test-force-exit engine/link.test.mjs
-        if: ${{ !cancelled() }}
-  mac-and-windows:
-    strategy: { fail-fast: false, matrix: { include: [{ os: macos-latest, what: host }, { os: windows-latest, what: join }] } }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 26 }
-      - run: npm ci --ignore-scripts
-      - run: node .github/meet.mjs ${{ matrix.what }} ${{ github.run_id }}
+      - run: node .github/meet.mjs ${{ matrix.what }} ${{ github.run_id }}${{ matrix.with }}

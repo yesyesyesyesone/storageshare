@@ -80,7 +80,7 @@ static class Drive {
   static void Register() {
     Registration r = new Registration { Name = "Storage Share", Version = "1", Provider = new Guid("7d1f5c0e-3b64-4c56-9a53-5f0c6f1f2a71") };
     r.Size = (uint)Marshal.SizeOf(typeof(Registration));
-    // Partial: only the parts something reads. 2: Windows doesn't have to store them. 4: Windows may throw them out when the disk gets full. Population 3: we always list every file ourselves.
+    // Partial: starts with the part something reads. Windows may keep getting the rest while the file is open. 2: Windows doesn't have to store them. 4: Windows may throw them out when the disk gets full. Population 3: we always list every file ourselves.
     Policies p = new Policies { Hydration = 0, HydrationExtra = 2 | 4, Population = 3 };
     p.Size = (uint)Marshal.SizeOf(typeof(Policies));
     int first = CfRegisterSyncRoot(root, ref r, ref p, 2);
@@ -94,11 +94,12 @@ static class Drive {
 
   // What Windows knows about one of our files, or null if it's a normal file that somebody put there.
   static Ours Look(string path) {
-    IntPtr h = CreateFileW(Long(path), 0x80, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero); // only looks at it, so nothing gets fetched
+    IntPtr h = CreateFileW(Long(path), 0x80, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero); // only looks at it, so nothing gets fetched
     if (h == new IntPtr(-1)) return null;
     try {
       byte[] b = new byte[60 + 4096]; uint got;
-      if (CfGetPlaceholderInfo(h, 1, b, (uint)b.Length, out got) < 0) return null;
+      int result = CfGetPlaceholderInfo(h, 1, b, (uint)b.Length, out got);
+      if (result < 0) { if (result != unchecked((int)0x80070178)) Say("skip " + path + ": Windows wouldn't say what it is (0x" + result.ToString("X8") + ")"); return null; } // that number means it's a normal file
       int length = BitConverter.ToInt32(b, 56);
       return new Ours { Stored = BitConverter.ToInt64(b, 0), Changed = BitConverter.ToInt64(b, 16), Pin = BitConverter.ToInt32(b, 32), InSync = BitConverter.ToInt32(b, 36), Id = length > 0 && length <= 4096 ? Encoding.UTF8.GetString(b, 60, length) : "" };
     } finally { CloseHandle(h); }
@@ -147,10 +148,12 @@ static class Drive {
       File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly);
       try {
         IntPtr h;
-        if (CfOpenFileWithOplock(path, 1 | 2, out h) < 0) continue; // something has it open
-        try { CfDehydratePlaceholder(h, 0, -1, 0, IntPtr.Zero); } finally { CfCloseHandle(h); }
+        int result = CfOpenFileWithOplock(path, 1 | 2, out h);
+        if (result < 0) { Say("skip " + path + ": it's open somewhere (0x" + result.ToString("X8") + ")"); continue; }
+        try { result = CfDehydratePlaceholder(h, 0, -1, 0, IntPtr.Zero); } finally { CfCloseHandle(h); }
+        if (result < 0) Say("skip " + path + ": it couldn't be freed up (0x" + result.ToString("X8") + ")");
       } finally { File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly); }
-    } catch (Exception) { }
+    } catch (Exception fail) { Say("skip " + path + ": " + fail.Message); }
   }
 
   /* ---- somebody opened a file */

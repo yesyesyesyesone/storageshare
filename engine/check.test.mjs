@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { link, mkdir, mkdtemp, open, rm, symlink, utimes, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { agentFolders, check, DAY } from "./check.mjs";
 
@@ -14,7 +14,7 @@ async function home(files) {
   }
   return root;
 }
-const look = async (root, more) => (await check({ roots: [root], min: 1000, dates, ...more })).old.map((f) => f.path.slice(root.length + 1)).sort();
+const look = async (root, more) => (await check({ roots: [root], min: 1000, dates, ...more })).old.map((f) => f.path.slice(root.length + 1).split(sep).join("/")).sort();
 
 test("picks old files you only open", async () => {
   const root = await home([["Movies/trip.mov"], ["Downloads/game.dmg"], ["Pictures/2023/lake.png"], ["Documents/slides.pdf"], ["Music/song.wav"], ["Desktop/stuff.ZIP"]]);
@@ -47,7 +47,7 @@ test("leaves what your AI agents work with", async () => {
   const root = await home([["Videos stuff/CLAUDE.md"], ["Videos stuff/clips/a.mp4"], ["bot/.claude/settings.json"], ["bot/voice.wav"], ["Documents/My Show/finished/1/a.mp4"], ["Documents/other.mp4"], [".claude/CLAUDE.md"]]);
   await writeFile(join(root, ".claude/CLAUDE.md"), "- **Folder:** `~/Documents/My Show/`\n  - videos: `~/Documents/My Show/finished/<id>/`\nsave to ~/Documents/ please, and ~ is home, see ~/nowhere/x");
   const leave = await agentFolders(root);
-  assert.deepEqual(leave.map((p) => p.slice(root.length + 1)).sort(), ["Documents/My Show", "Documents/My Show/finished"]);
+  assert.deepEqual(leave.map((p) => p.slice(root.length + 1).split(sep).join("/")).sort(), ["Documents/My Show", "Documents/My Show/finished"]);
   assert.deepEqual(await look(root, { leave }), ["Documents/other.mp4"]);
   await rm(root, { recursive: true });
 });

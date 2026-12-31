@@ -1,11 +1,12 @@
 // The Storage Share drive in Finder and File Explorer. Your files show up in the folders they came from,
 // and opening one gets it from a friend and unlocks it on the way. You can only read from it, so nothing in it can get messed up.
-// On a Mac it speaks WebDAV, which macOS can show as a drive on its own. Windows gets them through windows.mjs.
+// On a Mac it speaks WebDAV, which macOS can show as a drive on its own. So can Linux. Windows gets them through windows.mjs.
 import http from "node:http";
 import { randomBytes } from "node:crypto";
-import { mkdir, realpath } from "node:fs/promises";
+import { mkdir, readdir, readlink, realpath, symlink, unlink } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, dirname, join, relative, sep } from "node:path";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mountWindows } from "./windows.mjs";
 
 export const TITLE = "Storage Share";
@@ -91,14 +92,41 @@ export async function mount(drive, at, home) {
     return ok ? { at, stop: () => unmount(at) } : { no: text || "macOS couldn't show the drive" };
   }
   if (process.platform === "win32") return mountWindows(drive, at, home);
-  return { no: "Only Mac and Windows can show the drive" };
+  if (process.platform === "linux") return mountLinux(drive.url, at);
+  return { no: "This computer can't show the drive" };
+}
+// Linux desktops can open WebDAV by themselves (gvfs, part of GNOME, Cinnamon, Xfce and more), and it shows up in their files app.
+// They keep it in an odd place, so there's a link to it in the usual one.
+async function mountLinux(url, at) {
+  const old = await readlink(at).catch(() => ""); if (/gvfs\/dav:/.test(old)) await unlink(at); // left over from last time
+  const address = url.replace("http:", "dav:"), { ok, text } = await run("gio", ["mount", address]);
+  if (!ok) return { no: text || "Install gvfs-backends to see the drive" };
+  const places = [join(process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid()}`, "gvfs"), join(homedir(), ".gvfs")], port = new URL(url).port, stop = async () => { if (/gvfs\/dav:/.test(await readlink(at).catch(() => ""))) await unlink(at); await run("gio", ["mount", "-u", address]); };
+  let found;
+  for (let i = 0; i < 100 && !found; i++) { // it can take a few seconds the first time
+    for (const place of places) { const name = (await readdir(place).catch(() => [])).find((n) => n.startsWith("dav:") && n.includes(`port=${port}`)); if (name) found ??= join(place, name); }
+    if (!found) await new Promise((r) => setTimeout(r, 100));
+  }
+  if (!found) { await stop(); return { no: "Install gvfs-fuse to see the drive" }; }
+  try { await symlink(found, at); } catch { await stop(); return { no: `There's something else called ${basename(at)} in your home folder` }; }
+  return { at, stop };
 }
 export async function unmount(at) { // for a Mac. On Windows the folder stops by itself.
   if (process.platform !== "darwin") return;
   const real = join(await realpath(dirname(at)).catch(() => dirname(at)), basename(at)); // the list shows /private/var where we'd say /var
   if ((await run("/sbin/mount", [])).text.includes(` on ${real} (`)) await run("/sbin/umount", ["-f", real]);
 }
-export const show = (path) => process.env.QUIET ? console.log(`would open ${path}`) : run(process.platform === "darwin" ? "/usr/bin/open" : "explorer", [path]);
+export const show = (path) => process.env.QUIET ? console.log(`would open ${path}`) : run({ darwin: "/usr/bin/open", win32: "explorer" }[process.platform] ?? "xdg-open", [path]);
+
+// The app in its own window. A Mac and Windows have their own app for that (see desktop/), so this is mostly for Linux.
+export async function openWindow(url) {
+  if (process.platform === "linux" && !process.env.QUIET) for (const browser of ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"]) {
+    if (!(await run("sh", ["-c", `command -v ${browser}`])).ok) continue;
+    spawn(browser, [`--app=${url}`, "--class=storage-share", "--window-size=1180,820"], { detached: true, stdio: "ignore" }).on("error", () => {}).unref();
+    return;
+  }
+  await show(url); // any other browser shows it in a tab
+}
 
 // Takes the drive away if the app gets killed, so Finder isn't left holding a dead one.
 if (process.send && process.argv[2] === "guard") process.on("disconnect", () => unmount(process.argv[3]).then(() => process.exit()));

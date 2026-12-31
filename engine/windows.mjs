@@ -10,11 +10,14 @@ import { fileURLToPath } from "node:url";
 const SOURCE = join(dirname(fileURLToPath(import.meta.url)), "windows", "Drive.cs");
 const run = (command, args) => new Promise((done) => execFile(command, args, { timeout: 60000, windowsHide: true }, (fail, out, more) => done({ ok: !fail, text: `${out}${more}`.trim() })));
 
-// Every Windows PC has a C# compiler inside .NET Framework, so the helper gets made right here from the code you can read.
+// Every Windows PC has a C# compiler inside .NET Framework.
+export const compiler = () => ["FrameworkArm64", "Framework64"].map((f) => join(process.env.SystemRoot ?? "C:\\Windows", "Microsoft.NET", f, "v4.0.30319", "csc.exe")).find(existsSync);
+
+// So the helper gets made right here from the code you can read.
 export async function build(home) {
   const code = await readFile(SOURCE), exe = join(home, `Drive-${createHash("sha256").update(code).digest("hex").slice(0, 12)}.exe`);
   if (existsSync(exe)) return { exe };
-  const net = join(process.env.SystemRoot ?? "C:\\Windows", "Microsoft.NET"), csc = ["FrameworkArm64", "Framework64"].map((f) => join(net, f, "v4.0.30319", "csc.exe")).find(existsSync);
+  const csc = compiler();
   if (!csc) return { no: "This Windows doesn't have .NET Framework 4, which the drive needs" };
   await mkdir(home, { recursive: true });
   const { ok, text } = await run(csc, ["/nologo", "/optimize", "/warnaserror-", "/target:exe", "/platform:anycpu", `/out:${exe}.new.exe`, SOURCE]);

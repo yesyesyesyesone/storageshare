@@ -1,7 +1,7 @@
 // Finds big files you haven't touched in a while and that nothing on your computer needs.
 // It only looks at names, sizes and dates. It never opens, moves or changes a file.
 // When it isn't sure about something, it leaves it alone.
-import { lstat, readFile, readdir } from "node:fs/promises";
+import { lstat, readFile, readdir, readlink } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
@@ -21,7 +21,7 @@ const KINDS = {
 const kindOf = (name) => Object.keys(KINDS).find((kind) => KINDS[kind].has(extname(name).slice(1).toLowerCase()));
 
 // Whole folders it never goes into.
-const SYSTEM = words("Library Applications AppData ProgramData Windows WinSxS node_modules steamapps SteamLibrary Adobe Cache Caches Temp $Recycle.Bin Backups.backupdb").add("User Data").add("Application Support").add("Program Files").add("Program Files (x86)").add("System Volume Information");
+const SYSTEM = words("Library Applications AppData ProgramData Windows WinSxS node_modules steamapps SteamLibrary Adobe Cache Caches Temp snap $Recycle.Bin Backups.backupdb").add("User Data").add("Application Support").add("Program Files").add("Program Files (x86)").add("System Volume Information");
 const PACKAGES = words("app framework bundle plugin appex kext photoslibrary musiclibrary tvlibrary imovielibrary fcpbundle logicx band xcodeproj xcworkspace xcarchive playground pkg rtfd pages key numbers sparsebundle utm vmwarevm pvm"); // folders that act like one file
 const PROJECT = words(".git .hg .svn package.json Cargo.toml go.mod pyproject.toml requirements.txt setup.py Pipfile Gemfile pom.xml build.gradle CMakeLists.txt Makefile Dockerfile compose.yml docker-compose.yml default.project.json ProjectSettings pyvenv.cfg .env"); // code
 const AGENT = words("CLAUDE.md AGENTS.md GEMINI.md .claude .cursor .codex .mcp.json"); // your AI agents work in here
@@ -63,6 +63,14 @@ export async function lastUsed(files) {
 // Files that are open right now, and disk images that are mounted.
 export async function inUse(paths) {
   if (process.platform === "win32" || (paths && !paths.length)) return new Set(); // Windows won't let an open file be deleted anyway
+  if (process.platform === "linux") { // it keeps a list itself, so nothing extra is needed
+    const open = new Set(), add = (path) => { if (path.startsWith("/")) open.add(path); };
+    for (const pid of (await readdir("/proc")).filter((n) => /^\d+$/.test(n))) {
+      for (const n of await readdir(`/proc/${pid}/fd`).catch(() => [])) add(await readlink(`/proc/${pid}/fd/${n}`).catch(() => ""));
+      for (const [, path] of (await readFile(`/proc/${pid}/maps`, "utf8").catch(() => "")).matchAll(/ (\/.+)$/gm)) add(path);
+    }
+    return open;
+  }
   const [open, images] = await Promise.all([run("lsof", ["-w", "-n", "-P", "-Fn", ...(paths ? ["--", ...paths] : ["-u", String(process.getuid())])]), process.platform === "darwin" ? run("hdiutil", ["info"]) : ""]);
   return new Set([...open.matchAll(/^n(\/.*)$/gm), ...images.matchAll(/^image-path\s*: (.*)$/gm)].map((m) => m[1]));
 }

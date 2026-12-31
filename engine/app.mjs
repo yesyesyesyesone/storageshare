@@ -99,6 +99,7 @@ export async function startApp({ port, world, restart }) {
     open: async ({ name }) => { const f = world.vault.find(name); if (!f) return { no: "It's not saved" }; if (f.here) { await show(f.path); return {}; } if (!f.with.some((id) => world.friends.find((x) => x.id === id)?.on)) return { no: `Can't open it until ${f.with.map((id) => world.friends.find((x) => x.id === id).name).join(" or ")} is back on` }; const [path] = [...tree(world.vault.files, world.root, world.inbox)].find(([, one]) => one.file === f); if (!world.drive) return { no: "The drive isn't showing" }; await show(join(world.drive, ...path.split("/"))); return {}; },
     drive: async () => { if (!world.drive) return { no: "The drive isn't showing" }; await show(world.drive); },
     turn: async ({ id, on }) => { const f = world.friends.find((x) => x.id === id); if (!f || f.on === on) return; await world.turn(id, on); alert(on ? `${f.name}'s PC is back on` : `${f.name}'s PC shut off`, on ? "" : "Your files still open. Someone else has a copy of each one."); await tell(on ? "on" : "off", { id, name: f.name }); },
+    ...(world.quit && { quit: () => { setTimeout(world.quit, 100); } }),
     // These need real friends.
     ...(world.people && {
       give: ({ id, size: n }) => world.people.give(id, Number(n) * world.unit.bytes),

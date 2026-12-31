@@ -50,7 +50,8 @@ test("friends ask each other both ways, with big pieces, and strangers get nothi
 });
 test("hears when a friend's PC goes off, and finds it again when it's back", async () => {
   const [a, b] = await Promise.all([pc(), pc()]); await meet(a, b);
-  const off = once(a.link, "off"), t = Date.now(); await b.link.close(); assert.deepEqual(await off, [b.id]); assert.ok(Date.now() - t < 3000); assert.equal(await a.link.ask(b.id, {}), null);
+  const t = Date.now(), off = once(a.link, "off").then(([id]) => ({ id, took: Date.now() - t })); await b.link.close(); const { id, took } = await off; assert.equal(id, b.id); assert.ok(took < 3000, `it took ${took} ms`); // closing itself can take b a few seconds
+  assert.equal(await a.link.ask(b.id, {}), null);
   const on = once(a.link, "on"), again = await pc({ secret: b.secret, friends: b.friends }); assert.equal(again.id, b.id); again.link.keep(a.id); await on;
   assert.equal((await a.link.ask(b.id, {}, Buffer.from("hi"))).body.toString(), "hi");
   await Promise.all([a.link.close(), again.link.close()]);

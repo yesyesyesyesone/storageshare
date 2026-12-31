@@ -8,8 +8,9 @@
   },
   "scripts": {
     "start": "node engine/start.mjs --open",
+    "app": "node desktop/build.mjs",
     "practice": "node engine/practice.mjs",
-    "test": "node --test --test-force-exit --test-timeout=30000 engine/*.test.mjs"
+    "test": "node --test --test-force-exit --test-timeout=300000 engine/*.test.mjs desktop/*.test.mjs"
   },
   "dependencies": {
     "@number0/iroh": "2.0.0"

@@ -2,7 +2,7 @@
 
 **Your friends' empty space, as a drive on your computer.**
 
-> **Status: early version.** It runs from the code, and two computers can connect with a code over the internet. The Mac drive works. The Windows one is written but hasn't been tried on a real PC yet, so don't keep your only copy of anything in it.
+> **Status: early version.** It runs from the code, and two computers can connect with a code over the internet. The Mac app works. The Windows and Linux ones are written but haven't been tried on a real PC yet, so don't keep your only copy of anything in it.
 
 Your laptop is full. Your friend's PC has 200 GB sitting empty. Storage Share turns that empty space into a drive on your laptop that you use like any other drive.
 
@@ -57,13 +57,17 @@ npm ci --ignore-scripts
 npm start
 ```
 
+`npm run app` makes the app you double-click, in `dist`, for the kind of computer you're on. A Mac needs Xcode for that. Windows needs nothing extra. Linux makes a `.deb`.
+
+Closing the window keeps Storage Share running, so friends can still reach their files. Quit stops it.
+
 `npm run practice` opens it with made-up friends and files, so you can click everything.
 
 ## How it's built
 
 - [iroh](https://www.iroh.computer) connects two computers directly, and what they send is encrypted. If a router won't allow that, it goes through iroh's free public relay, which is very slow (about 50 KB a second). The relay can see your IP address and how much you send, but not what.
 - Files are locked with AES-256 before they leave.
-- The Mac drive is WebDAV. On Windows it uses the same system OneDrive does.
+- The Mac drive is WebDAV. So is the Linux one, through the files app. On Windows it uses the same system OneDrive does.
 
 ## Roadmap
 
@@ -72,6 +76,7 @@ npm start
 - [x] Two copies, and checking both before deleting
 - [x] Groups, sliders, usage and codes for space
 - [x] Shut-off alerts
-- [ ] Try the drive on a real Windows PC
+- [x] An app you double-click on a Mac
+- [ ] Try the Windows and Linux apps on real PCs
 - [ ] Recovery words and the iCloud copy
 - [ ] First version to download
