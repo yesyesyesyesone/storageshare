@@ -2,7 +2,7 @@
 
 **Your friends' empty space, as a drive on your computer.**
 
-> **Status: early version.** It runs from the code, and two computers can connect with a code over the internet. The Mac app works. The Windows and Linux ones are written but haven't been tried on a real PC yet, so don't keep your only copy of anything in it.
+> **Status: early version.** It runs from the code, and two computers can connect with a code over the internet. The Mac app works. The Windows and Linux ones open and connect on GitHub's test computers, but nobody has used them at home yet, so don't keep your only copy of anything in it.
 
 Your laptop is full. Your friend's PC has 200 GB sitting empty. Storage Share turns that empty space into a drive on your laptop that you use like any other drive.
 

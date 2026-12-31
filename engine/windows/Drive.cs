@@ -189,7 +189,8 @@ static class Drive {
       }
     } catch (Exception fail) {
       Say("fail " + id + ": " + fail.Message);
-      if (at < end) Give(i, IntPtr.Zero, at, end - at, unchecked((int)0xC0000001)); // so the program that opened it hears right away that it didn't work
+      int result = at < end ? Give(i, IntPtr.Zero, at, end - at, unchecked((int)0xC0000001)) : 0; // so the program that opened it hears right away that it didn't work
+      if (result < 0) Say("skip " + id + ": Windows didn't take no for an answer (0x" + result.ToString("X8") + ")");
     } finally { awake.Dispose(); pin.Free(); }
   }
 }
