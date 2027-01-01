@@ -1,0 +1,219 @@
+@font-face { font-family: Unbounded; font-weight: 200 900; font-display: swap; src: url(fonts/unbounded.woff2) format("woff2"); }
+@font-face { font-family: Schibsted; font-weight: 400 900; font-display: swap; src: url(fonts/schibsted-grotesk.woff2) format("woff2"); }
+
+/* Black, white, and juice. Everything else is one of those three. */
+:root {
+  color-scheme: light dark;
+  --black: #000000;
+  --white: #ffffff;
+  --juice: #fa5220; /* blood orange, picked from the film */
+  --thin: #ff9a3d;  /* the same juice where it's thin and light comes through */
+  --paper: light-dark(var(--white), var(--black));
+  --ink: light-dark(var(--black), var(--white));
+  --soft: light-dark(#4d4d4d, #b8b8b8);
+
+  --display: Unbounded, system-ui, sans-serif;
+  --body: Schibsted, system-ui, sans-serif;
+  --out: cubic-bezier(0.22, 1, 0.36, 1);
+  --edge: clamp(20px, 5vw, 88px);
+  --pour: 440; /* how long the pour lasts, in hundredths of a screen */
+}
+[data-theme="light"] { color-scheme: light; }
+[data-theme="dark"] { color-scheme: dark; }
+
+* { box-sizing: border-box; margin: 0; }
+html { background: var(--paper); scroll-behavior: smooth; }
+body { color: var(--ink); font: 400 clamp(17px, 1.35vw, 21px)/1.5 var(--body); }
+a { color: inherit; text-underline-offset: 0.2em; }
+button { font: inherit; color: inherit; cursor: pointer; }
+[hidden] { display: none !important; }
+::selection { background: var(--juice); color: var(--black); }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; border-radius: 6px; }
+
+h1, h2, h3, b { font-family: var(--display); font-weight: 600; }
+h1, h2 { font-size: clamp(34px, 5vw, 92px); line-height: 1.03; letter-spacing: -0.04em; text-wrap: balance; }
+h3 { font-size: clamp(18px, 1.5vw, 24px); line-height: 1.2; letter-spacing: -0.03em; text-wrap: balance; }
+p { text-wrap: pretty; }
+
+/* ---------- The bar on top ---------- */
+header {
+  position: fixed; inset: 0 0 auto; z-index: 3;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: clamp(10px, 1.2vw, 18px) var(--edge);
+  background: linear-gradient(var(--paper) 50%, transparent);
+  pointer-events: none;
+}
+header nav { display: flex; gap: clamp(18px, 2.4vw, 36px); }
+header a, header button {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 44px; padding: 0; border: 0; background: none;
+  font: 600 16px/1 var(--display); letter-spacing: -0.03em; text-decoration: none;
+  pointer-events: auto;
+}
+header nav svg { transition: rotate 0.6s var(--out); }
+.logo { width: 32px; height: 36px; overflow: visible; }
+.logo .juice { fill: var(--juice); }
+.rim { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
+.wet header { background: var(--juice); color: var(--black); }
+.wet .logo .juice { fill: var(--white); }
+.wet header :focus-visible { outline-color: var(--black); }
+
+/* ---------- The film: it stays put while you scroll ---------- */
+#stage { position: fixed; inset: 0; overflow: hidden; }
+#stage canvas { display: block; width: 100%; height: 100%; }
+#disk { position: absolute; inset: 0; }
+#scene { position: absolute; inset: 0; }
+#scene img { position: absolute; inset: auto 0 0; width: 100%; height: 100%; object-fit: cover; object-position: 64% 50%; } /* only without JavaScript */
+.past #scene { opacity: 0; }
+.tag {
+  position: absolute; top: 0; left: 0; visibility: hidden;
+  padding: 5px 16px 6px; border-radius: 24px; background: var(--ink); color: var(--paper);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.tag b { letter-spacing: -0.03em; }
+
+/* ---------- The words beside the pour ---------- */
+main { position: relative; z-index: 2; }
+#top { position: relative; height: calc(var(--pour) * 1svh + 100svh); pointer-events: none; }
+section {
+  position: absolute; top: calc(var(--at) * var(--pour) * 1svh); left: var(--edge);
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
+  width: min(44vw, 760px); min-height: 100svh;
+}
+section p { max-width: 34ch; margin-top: 1.1em; color: var(--soft); }
+.start { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 26px; margin-top: 30px; }
+.start .go, .start .hint { margin: 0; }
+section .hint { color: var(--ink); font-weight: 700; }
+.hint::after { content: ""; display: inline-block; width: 10px; height: 10px; margin-left: 11px; border-radius: 0 50% 50% 50%; background: var(--juice); transform: rotate(45deg); }
+.small { font-size: 16px; }
+section .small { max-width: 44ch; }
+
+.go {
+  position: relative; z-index: 0; overflow: hidden;
+  display: inline-block; margin-top: 30px; padding: 15px 26px; border-radius: 30px;
+  background: var(--juice); color: var(--black); font-weight: 700; text-decoration: none; white-space: nowrap;
+  pointer-events: auto; transition: scale 0.2s var(--out), color 0.25s;
+}
+.go::before { content: ""; position: absolute; z-index: -1; left: -25%; top: 100%; width: 150%; aspect-ratio: 1; border-radius: 42%; background: var(--ink); transition: top 0.9s var(--out); } /* fills up when you point at it */
+.go:active { scale: 0.96; }
+.soon { background: none; color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); } /* an outline, because there's nothing to download yet */
+
+/* ---------- The juice rises over everything ---------- */
+#juice { position: relative; z-index: 1; min-height: 100svh; background: var(--juice); color: var(--black); }
+#juice :focus-visible { outline-color: var(--black); }
+#juice { overflow-x: clip; } /* the wave is wider than the page */
+.wave, .drips { position: absolute; left: 0; fill: var(--juice); }
+.wave { bottom: calc(100% - 1px); width: 200%; height: clamp(26px, 5vw, 70px); }
+.drips { top: calc(100% - 1px); width: 100%; height: clamp(50px, 9vw, 130px); }
+.thin { fill: var(--thin); } /* a lighter layer behind, like the edge of the juice in the glass */
+.wave.thin { height: clamp(36px, 6.6vw, 94px); }
+.drips.thin { height: clamp(56px, 9.9vw, 144px); scale: -1 1; }
+.in { display: flex; flex-direction: column; justify-content: center; min-height: 100svh; padding: clamp(100px, 14vh, 160px) var(--edge) clamp(70px, 11vh, 130px); }
+#juice h2 { font-size: clamp(38px, 8vw, 150px); }
+
+.tabs { display: none; margin-top: clamp(30px, 6vh, 64px); }
+.tabbed .tabs { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 20px; }
+.tabs button { display: flex; align-items: center; gap: 16px; padding: 6px 0; border: 0; background: none; font: 600 clamp(16px, 1.6vw, 27px)/1.1 var(--display); letter-spacing: -0.03em; text-align: left; }
+.tabs span { padding-bottom: 5px; background: linear-gradient(currentColor, currentColor) 0 100% / 0 3px no-repeat; transition: background-size 0.5s var(--out); }
+.tabs [aria-selected="true"] span { background-size: 100% 3px; } /* so the picked one doesn't rely on the cup alone */
+.tabs svg { flex: none; width: clamp(44px, 5.4vw, 92px); overflow: visible; }
+.fill { fill: var(--white); transform: translateY(40px); transition: transform 0.9s var(--out); }
+.tabs [aria-selected="true"] .fill { transform: translateY(3px); }
+
+.panels { display: grid; gap: 60px; margin-top: clamp(30px, 6vh, 64px); }
+.panel { display: grid; grid-template-columns: repeat(6, 1fr); gap: clamp(28px, 5vh, 52px) clamp(28px, 4vw, 64px); align-content: start; padding: 0; list-style: none; }
+.panel li { grid-column: span 2; }
+.panel li:nth-child(-n + 2) { grid-column: span 3; }
+.panel li:nth-child(-n + 2) h3 { font-size: clamp(22px, 2.5vw, 42px); line-height: 1.08; letter-spacing: -0.04em; }
+.panel p { max-width: 34ch; margin-top: 0.5em; font-size: 1.1em; }
+.tabbed .sheet { grid-area: 1 / 1; visibility: hidden; }
+.tabbed .sheet.on { visibility: visible; }
+
+/* ---------- Get it ---------- */
+#get { position: relative; scroll-margin-top: -130px; min-height: calc(100svh + 130px); display: flex; flex-direction: column; justify-content: center; padding: clamp(170px, 24vh, 250px) var(--edge) 80px; background: linear-gradient(transparent, var(--paper) 42%); box-shadow: 0 40px var(--paper); }
+#get p { margin-top: 0.5em; color: var(--soft); }
+#get .rise { display: flex; align-items: center; gap: 0.35em; font-size: clamp(34px, 5vw, 92px); }
+.mine { height: 1.05em; overflow: visible; }
+.mine .fill { fill: var(--juice); transition: transform 1.8s var(--out) 0.5s; }
+.rise.on .mine .fill, html:not(.alive) .mine .fill { transform: translateY(3px); }
+.ways { display: grid; grid-template-columns: minmax(0, 2.3fr) 1fr 1fr; gap: 48px clamp(28px, 4vw, 64px); margin-top: clamp(32px, 6vh, 64px); }
+.ways .go { margin-top: 20px; }
+.line { position: relative; margin-top: 20px; border: 2px solid var(--ink); border-radius: 20px; background: var(--paper); }
+.line::before { content: ""; position: absolute; inset: 0; border-radius: 18px; background: var(--juice); clip-path: inset(100% 0 0); transition: clip-path 0.8s var(--out); } /* floods when you copy it */
+.line.poured::before { clip-path: inset(0); }
+.line.poured pre, .line.poured i { color: var(--black); }
+.line.poured #copy { background: var(--black); color: var(--white); }
+pre { position: relative; overflow-x: auto; padding: 20px 22px; border-radius: 18px; }
+code { font: 500 clamp(13px, 0.98vw, 16px)/1.75 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+code i { color: var(--soft); font-style: normal; }
+#copy { position: absolute; right: 14px; bottom: 14px; min-width: 92px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: var(--juice); color: var(--black); font-weight: 700; transition: scale 0.2s var(--out); }
+#copy:active { scale: 0.95; }
+#said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* ---------- Smaller screens: words on top, cups underneath ---------- */
+@media (max-width: 1100px) {
+  .ways { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .mac { grid-column: 1 / -1; }
+}
+@media (max-width: 760px), (max-aspect-ratio: 1) {
+  #film, #scene img { position: absolute; bottom: 0; }
+  #stage #film, #scene img { height: 64%; object-position: 73% 50%; }
+  #film { -webkit-mask: linear-gradient(transparent, #000 22%); mask: linear-gradient(transparent, #000 22%); }
+  section { right: var(--edge); width: auto; justify-content: flex-start; padding-top: 84px; }
+  h1, h2 { font-size: clamp(31px, 8.6vw, 62px); }
+  section p { margin-top: 0.7em; }
+  .swap section { position: fixed; top: 0; min-height: 0; visibility: hidden; } /* words stay on top and swap in place */
+  .swap section.on { visibility: visible; }
+  .past section { display: none; }
+  section .go { margin-top: 18px; padding: 12px 22px; }
+  .start { margin-top: 18px; }
+  .tabbed .tabs { grid-template-columns: repeat(2, auto); justify-content: start; gap: 18px clamp(24px, 9vw, 90px); }
+}
+@media (max-width: 620px) {
+  .ways { grid-template-columns: minmax(0, 1fr); }
+  .panel li:nth-child(n) { grid-column: 1 / -1; }
+  header nav button span { position: absolute; clip-path: inset(50%); }
+  header nav button { min-width: 44px; justify-content: center; }
+  .tabs button { gap: 11px; }
+  .tabs svg { width: 36px; }
+  #copy { position: static; display: block; width: calc(100% - 28px); margin: 0 14px 14px; }
+}
+
+/* ---------- Motion ---------- */
+/* Words pour in one at a time. Only while the script runs, so they're never stuck hidden. */
+.alive .word { display: inline-block; overflow: clip; overflow-clip-margin: 0.04em; padding-bottom: 0.14em; margin-bottom: -0.14em; vertical-align: top; }
+.alive .word i { display: inline-block; font-style: normal; transform: translateY(118%) rotate(7deg); transform-origin: 0 100%; transition: transform 0.9s var(--out) calc(var(--n) * 55ms); }
+.alive :is(section, .rise).on .word i { transform: none; }
+.alive section > :not(h1, h2) { opacity: 0; translate: 0 22px; transition: opacity 0.7s 0.28s, translate 0.9s var(--out) 0.28s, scale 0.2s; }
+.alive section.on > :not(h1, h2) { opacity: 1; translate: none; }
+.alive section:not(.on) * { transition-delay: 0s; transition-duration: 0.35s; }
+.alive section:not(.on) :is(.go, .start) { pointer-events: none; }
+.alive .hint::after { animation: drip 1.9s cubic-bezier(0.5, 0, 0.9, 0.6) infinite; }
+.alive .wave { animation: slosh 7s linear infinite; }
+.alive .wave.thin { animation-duration: 11s; animation-direction: reverse; }
+.alive .tabs [aria-selected="true"] svg { animation: nudge 0.7s var(--out); }
+.alive .sheet.on li { animation: pour-in 0.7s var(--out) backwards; }
+.alive .sheet.on li:nth-child(2) { animation-delay: 50ms; }
+.alive .sheet.on li:nth-child(3) { animation-delay: 100ms; }
+.alive .sheet.on li:nth-child(4) { animation-delay: 150ms; }
+.alive .sheet.on li:nth-child(5) { animation-delay: 200ms; }
+[data-look="dark"] #lights svg { rotate: 180deg; }
+@keyframes drip { 0% { translate: 0 -7px; scale: 0.3; opacity: 0; } 25% { translate: 0 -5px; scale: 1; opacity: 1; } 75% { translate: 0 16px; opacity: 1; } 100% { translate: 0 26px; opacity: 0; } }
+@keyframes slosh { to { transform: translateX(-50%); } }
+@keyframes nudge { 30% { rotate: -9deg; } 65% { rotate: 4deg; } }
+@keyframes pour-in { from { opacity: 0; translate: 0 -18px; } }
+
+/* Switching light and dark pours the new one down the screen. */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { animation: pour-down 0.9s var(--out); }
+@keyframes pour-down { from { clip-path: inset(0 0 100%); } to { clip-path: inset(0); } }
+
+@media (hover: hover) {
+  .go:hover::before { top: -60%; }
+  .go:hover { color: var(--paper); }
+  .tabs button:not([aria-selected="true"]):hover .fill { transform: translateY(26px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before { transition: none !important; }
+}

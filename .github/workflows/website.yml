@@ -1,0 +1,14 @@
+# Puts the site folder online with GitHub Pages. It only runs when somebody presses "Run workflow".
+name: Website
+on: workflow_dispatch
+permissions: { contents: read, pages: write, id-token: write }
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.live.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - uses: actions/deploy-pages@v4
+        id: live
