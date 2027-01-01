@@ -35,10 +35,30 @@ export function tree(files, root, inbox) {
   return all;
 }
 
+// Friends send whole pieces, but programs often read a few KB at a time. So the last pieces stay in memory for a minute, and each one only has to come once.
+// Only for opening files. The vault's own checks always go to the friends.
+const PIECE = 4 * 1024 * 1024, KEEP = 8;
+function remember(vault) {
+  const recent = new Map();
+  const get = async (file, from, to) => { const parts = []; for await (const part of vault.read(file, from, to)) parts.push(part); return parts.length === 1 ? parts[0] : Buffer.concat(parts); };
+  const piece = (file, i, size) => {
+    const name = `${file.id} ${i}`, one = recent.get(name) ?? { data: get(file, i * size, Math.min((i + 1) * size, file.size) - 1) }, drop = () => { if (recent.get(name) === one) recent.delete(name); };
+    one.data.catch(drop); // so the next try asks again
+    clearTimeout(one.timer); one.timer = setTimeout(drop, 60000); one.timer.unref();
+    recent.delete(name); recent.set(name, one); // the newest is last
+    if (recent.size > KEEP) recent.delete(recent.keys().next().value);
+    return one.data;
+  };
+  return async function* (file, from, to) {
+    const size = file.piece ?? PIECE;
+    for (let i = Math.floor(from / size); i * size <= to; i++) { const data = await piece(file, i, size); yield data.subarray(Math.max(0, from - i * size), to - i * size + 1); }
+  };
+}
+
 export async function serveDrive({ vault, root, inbox, port = 0 }) {
   const secret = randomBytes(16).toString("hex"), start = `/${secret}/${encodeURIComponent(TITLE)}`; // so other programs and web pages can't guess the address
   let all = tree(vault.files, root, inbox);
-  const watching = new Set();
+  const watching = new Set(), read = remember(vault);
   vault.on("change", () => { all = tree(vault.files, root, inbox); for (const fn of watching) fn(); });
   const row = (path, one) => `<D:response><D:href>${xml(`${start}/${path.split("/").map(encodeURIComponent).join("/")}${one.kids && path ? "/" : ""}`)}</D:href><D:propstat><D:prop><D:displayname>${xml(path.split("/").pop() || TITLE)}</D:displayname><D:resourcetype>${one.kids ? "<D:collection/>" : ""}</D:resourcetype>${one.file ? `<D:getcontentlength>${one.file.size}</D:getcontentlength><D:getetag>"${one.file.id}"</D:getetag>` : ""}<D:getlastmodified>${new Date(one.time || Date.now()).toUTCString()}</D:getlastmodified><D:creationdate>${new Date(one.time || Date.now()).toISOString()}</D:creationdate></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`;
 
@@ -67,7 +87,7 @@ export async function serveDrive({ vault, root, inbox, port = 0 }) {
     if (part && b && Number(b) >= file.size && /WebDAVFS/.test(q.headers["user-agent"])) { r.writeHead(416, { "Content-Range": `bytes */${file.size}` }); return r.end(); }
     const head = { "Content-Type": TYPES[file.name?.split(".").pop().toLowerCase()] ?? "application/octet-stream", "Content-Length": to - from + 1, "Accept-Ranges": "bytes", ETag: `"${file.id}"`, "Last-Modified": new Date(one.time).toUTCString(), "X-Content-Type-Options": "nosniff", ...(part && { "Content-Range": `bytes ${from}-${to}/${file.size}` }) };
     if (q.method === "HEAD" || !file.size) { r.writeHead(part ? 206 : 200, head); return r.end(); }
-    const pieces = vault.read(file, from, to), first = await pieces.next().catch(() => null); // makes sure a friend is on before promising anything
+    const pieces = read(file, from, to), first = await pieces.next().catch(() => null); // makes sure a friend is on before promising anything
     if (!first) return no(503);
     r.writeHead(part ? 206 : 200, head);
     for (let now = first; !now.done && !r.destroyed; now = await pieces.next()) if (!r.write(now.value)) await room(r);

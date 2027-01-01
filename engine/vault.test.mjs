@@ -41,6 +41,18 @@ test("sizes that land right on and around a piece, and an empty file", async () 
   for (const [a, b] of [[0, 0], [PIECE - 1, PIECE], [5, PIECE * 2 + 9], [PIECE * 3, PIECE * 3 + 6]]) assert.ok((await all(w.vault, f, a, b)).equals(data.subarray(a, b + 1)), `${a}-${b}`);
   await w.end();
 });
+test("a program that reads in tiny bites gets each piece from a friend only once", async () => {
+  const w = await world(), drive = await serveDrive({ vault: w.vault, root: w.mine }), files = []; let asked = 0;
+  for (const name of ["one.zip", "two.zip", "never.zip"]) { const { at, data } = await w.file(name, PIECE * 3 + 7); await w.vault.add([at]); files.push({ id: w.vault.find(name).id, data }); }
+  for (const friend of w.friends) { const get = friend.get.bind(friend); friend.get = (...x) => { asked++; return get(...x); }; }
+  const bite = async ({ id, data }, from) => { const r = await fetch(drive.byId + id, { headers: { Range: `bytes=${from}-${Math.min(from + 4096, data.length) - 1}` } }); return { status: r.status, body: Buffer.from(await r.arrayBuffer()) }; }, starts = Array.from({ length: 49 }, (_, i) => i * 4096), [one, two, never] = files;
+  const slowly = []; for (const s of starts) slowly.push((await bite(one, s)).body);
+  assert.ok(Buffer.concat(slowly).equals(one.data)); assert.equal(asked, 4);
+  asked = 0; assert.ok(Buffer.concat((await Promise.all(starts.map((s) => bite(two, s)))).map((b) => b.body)).equals(two.data)); assert.equal(asked, 4); // all at the same time
+  for (const pc of w.pcs) await pc.off(); assert.equal((await bite(never, 0)).status, 503);
+  for (const pc of w.pcs) await pc.on(); const back = await bite(never, 4096); assert.equal(back.status, 206); assert.ok(back.body.equals(never.data.subarray(4096, 8192))); // a no isn't remembered
+  await drive.stop(); await w.end();
+});
 test("opens with either friend off, and says why when both are", async () => {
   const w = await world(), { at, data } = await w.file("a.zip"); await w.vault.add([at], { out: true }); const f = w.vault.find("a.zip");
   await w.pcs[0].off(); assert.ok((await all(w.vault, f)).equals(data));

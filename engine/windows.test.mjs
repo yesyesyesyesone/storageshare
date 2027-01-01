@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
+import { subscribe } from "node:diagnostics_channel";
 import { EventEmitter } from "node:events";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -53,7 +54,11 @@ test("shows up in File Explorer, takes no space, and opens", { skip: !WINDOWS },
       assert.deepEqual((await readdir(at, { recursive: true })).sort(), ["Movies", join("Movies", "second.zip"), join("Movies", "Été & more.mov"), "empty.txt", "offline.zip", "slow.pdf", "small.pdf"].sort());
       const s = await stat(movie); assert.equal(s.size, big.length); assert.equal(s.mtimeMs, v.files[0].time); assert.equal(await onDisk(movie), 0); assert.equal(v.asked, 0);
     });
-    await t.test("opens, and it's the same file", async () => { const start = Date.now(), r = await sum(movie), took = Date.now() - start; assert.equal(r.out, hash(big), r.fail); assert.ok(took < 15000, `it took ${took} ms`); assert.equal((await sum(small)).out, hash(v.data.get(v.files[1].id))); assert.equal((await sum(join(at, "empty.txt"))).out, hash("")); t.diagnostic(`the 9 MB file takes ${await onDisk(movie)} bytes after opening it, and opened in ${took} ms`); });
+    await t.test("opens, and it's the same file", async () => {
+      const asks = []; subscribe("http.server.request.start", ({ request }) => asks.push([Date.now() - start, request.headers.range]));
+      const start = Date.now(), r = await sum(movie), took = Date.now() - start, how = `it took ${took} ms and ${asks.length} asks: ${asks.slice(0, 4).map(([ms, range]) => `${range} at ${ms} ms`).join(", ")}, last at ${asks.at(-1)?.[0]} ms`; t.diagnostic(how);
+      assert.equal(r.out, hash(big), r.fail); assert.ok(took < 15000, how); assert.ok(v.asked < 20, `it got pieces ${v.asked} times`); assert.equal((await sum(small)).out, hash(v.data.get(v.files[1].id))); assert.equal((await sum(join(at, "empty.txt"))).out, hash("")); t.diagnostic(`the 9 MB file takes ${await onDisk(movie)} bytes after opening it`);
+    });
     await t.test("gets only the part a program asks for", async () => { const r = await sh(`$f=[IO.File]::OpenRead('${second}'); $f.Position=2000000; $b=New-Object byte[] 16; [void]$f.Read($b,0,16); $f.Close(); [BitConverter]::ToString($b).Replace('-','').ToLower()`); assert.equal(r.out, v.data.get(v.files[3].id).subarray(2000000, 2000016).toString("hex"), r.fail); });
     await t.test("gives the space back", async () => { await shown.freeUp(); assert.equal(await onDisk(movie), 0); assert.ok((await stat(movie)).size === big.length);
       const r = await sh(`Add-Type -Namespace W -Name K -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern uint GetCompressedFileSizeW(string path, out uint high);'; $h = [uint32]0; [W.K]::GetCompressedFileSizeW('${movie}', [ref]$h)`); assert.equal(r.out, "0", r.fail); }); // the size on disk that File Explorer shows
